@@ -38,6 +38,10 @@ test("the agent directory joins past requesters, signed agreements and the roste
     { email: "pat@synergyrealtors.com", name: "Pat Lee" }, // already known by one of the roster's emails: listed once
     { email: "robin@synergyrealtors.com", name: "Robin Fox" },
   ]);
+  // Someone who's only been a secondary agent (the team may have typed them in) is listed too, unless already there.
+  const typed = [...all, req({ id: "d".repeat(32), createdAt: 5, secondary: { email: "new@example.com", name: "New Agent" } }),
+    req({ id: "e".repeat(32), createdAt: 6, secondary: { email: "robin@synergyrealtors.com", name: "Robin Typed" } })];
+  assert.deepEqual(agentDirectory(typed, agreements, roster).map((a) => a.name), ["Lee Park", "New Agent", "Pat Lee", "Robin Fox"]);
 });
 
 test("My Requests shows the secondary agent's open houses too, without the feedback or the notes", () => {

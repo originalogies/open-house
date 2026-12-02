@@ -1,5 +1,6 @@
-import { saveRequest, listRequests, holdsSlot, overlaps } from "./requests.mjs";
-import { sendUpdated, sendCancelled, sendWithdrawn, sendCancelRequested, sendCancelKept, sendConfirmed } from "./email.mjs";
+import { saveRequest, listRequests, holdsSlot, overlaps, cleanSecondary } from "./requests.mjs";
+import { sendUpdated, sendCancelled, sendWithdrawn, sendCancelRequested, sendCancelKept, sendConfirmed, sendSecondaryChanged, sendSecondaryRemoved } from "./email.mjs";
+import { endMs } from "./feedback.mjs";
 import { checkChange, checkCancel, checkCancelRequest, openCancelRequest, dayKeyOf } from "./changes.mjs";
 import { logEvent, mode, byHand, desiredFor, agentReady } from "./mls.mjs";
 import { mlsOpenHouses, getInfo, saveInfo } from "./listings.mjs";
@@ -107,6 +108,35 @@ export async function linkHome(home, mls, user) {
   return { status: 200, ok: true, moved, enterByHand };
 }
 
+// Team adds, changes or takes off the secondary agent on a pending or approved request (POST /api/manage
+// "secondary", from its request page). Like Add a request, the team may name anyone, not just agents on the list.
+// Once it's approved and still to come, the new secondary agent is emailed the confirmation (access details and
+// calendar invite), the one taken off gets a calendar cancellation, and the hosting agent is told. Before approval
+// nobody is emailed: the secondary agent gets the confirmation when it's approved. After it ends, or with email
+// confirmations off for it, the change is only recorded (reports count it).
+export async function setSecondary(r, user, input) {
+  if (!["pending", "approved"].includes(r.status)) return { status: 409, error: "cannot_change", message: `This open house was ${r.status}, so its secondary agent can't change.` };
+  const { secondary, error } = cleanSecondary(input, r.agent.email);
+  if (error) return { status: 400, error: "invalid_secondary", message: error };
+  const old = r.secondary || null;
+  if (old?.email === secondary?.email && old?.name === secondary?.name) return { status: 200, ok: true };
+  const someoneElse = (old?.email || "") !== (secondary?.email || ""); // not just a corrected name
+  const emails = someoneElse && r.status === "approved" && r.sendEmails !== false && Date.now() < endMs(r);
+  if (secondary) r.secondary = secondary; else delete r.secondary;
+  if (emails) r.seq = (r.seq || 0) + 1; // the calendar event's guests changed
+  await saveRequest(r);
+  const what = !old ? `${secondary.name} added` : !secondary ? `${old.name} taken off` : someoneElse ? `${old.name} replaced by ${secondary.name}` : `Name corrected to ${secondary.name}`;
+  const why = !someoneElse || r.status === "pending" ? "" : r.sendEmails === false ? ". Nobody was emailed: email confirmations are off" : !emails ? ". Nobody was emailed: the open house has ended" : "";
+  await logEvent(r.id, "secondary", { note: what + why }, user.email);
+  if (!emails) return { status: 200, ok: true };
+  try {
+    if (secondary) await sendConfirmed(r, { to: [secondary.email] });
+    if (old) await sendSecondaryRemoved(r, old, user.name);
+    await sendSecondaryChanged(r, old, user.name);
+  } catch (e) { console.error("email failed", e.message); return { status: 502, error: "email_failed", message: "Saved, but an email failed to send." }; }
+  return { status: 200, ok: true };
+}
+
 // Team turns down the agent's cancellation request; the open house stays as it is.
 export async function keepRequest(r, user) {
   if (!openCancelRequest(r)) return { status: 409, error: "no_cancel_request", message: "There's no cancellation request to answer." };
@@ -126,7 +156,7 @@ export async function changeRequest(r, user, next) {
   let external = [], warning = null;
   try { external = await mlsOpenHouses(r.mls); }
   catch (e) { console.error("Repliers check failed", e.message); warning = "Couldn't check the MLS for other open houses at that time. Double-check the listing."; }
-  const err = checkChange(r, next, all, Date.now(), external);
+  const err = checkChange(r, next, all, Date.now(), external, { enteredByHand: isMlsNumber(r.mls) && byHand(r) });
   if (err) return { status: 409, error: "cannot_change", message: err };
   const before = { iso: r.iso, from: r.from, to: r.to };
   Object.assign(r, { iso: next.iso, day: dayKeyOf(next.iso), from: next.from, to: next.to });

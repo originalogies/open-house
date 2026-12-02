@@ -144,11 +144,12 @@ export const sendRequestSent = (req) =>
     html: compile.requestSent(fields(req)),
   });
 
-// Confirmed -> agent, secondary agent + team, with calendar invite and access details.
-export const sendConfirmed = async (req) => {
+// Confirmed -> agent, secondary agent + team, with calendar invite and access details. `to` sends it to someone else
+// alone: a secondary agent the team adds after it's approved (setSecondary in actions.mjs).
+export const sendConfirmed = async (req, { to = null } = {}) => {
   const l = req.listing, d = dayMeta(req.iso), info = await infoOf(req.mls);
   return send({
-    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: to || withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Confirmed: open house at ${place(l)}, ${d.label} ${d.date}, ${fmtRange(req.from, req.to)}`,
     html: compile.requestConfirmed(fields(req, { access_details: info.access || "No access details were provided. Ask the George & Noonan team.", instructions: agentInstructions(info.instr) })),
     attachments: [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }],
@@ -206,6 +207,38 @@ export const sendCancelled = (req, byName, atRequest) => {
     html: plain(`The open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""} has been cancelled${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ` at ${esc(req.agent.name)}'s request` : ""}.<br><br>
       The attached file removes it from your calendar. Those hours are open again for other requests.`),
     attachments: icsFile(req),
+  });
+};
+
+// The team added, changed or took off the secondary agent on an approved open house that's still to come
+// (setSecondary in actions.mjs). The new secondary agent gets the Confirmed email (sendConfirmed with `to`);
+// these tell the rest.
+const secondaryChange = (old, now) => {
+  const esc = Handlebars.escapeExpression;
+  return !old ? ["added", `added ${esc(now.name)} as the secondary agent on`]
+    : !now ? ["removed", `took ${esc(old.name)} off as the secondary agent on`]
+    : ["changed", `changed the secondary agent from ${esc(old.name)} to ${esc(now.name)} on`];
+};
+// -> hosting agent, plus the team calendar, with the calendar invite's updated guests.
+export const sendSecondaryChanged = (req, old, byName) => {
+  const l = req.listing, esc = Handlebars.escapeExpression, [verb, did] = secondaryChange(old, req.secondary);
+  return send({
+    to: withCalendar([req.agent.email]), replyTo: TEAM_TO()[0],
+    subject: `Secondary agent ${verb}: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
+    html: plain(`Hi ${esc(firstOf(req.agent.name))},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} ${did} your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}.${req.secondary ? ` ${esc(firstOf(req.secondary.name))} has been sent the confirmation with the access details.` : ""}<br><br>
+      The attached calendar invite updates the event. Reply to this email with any questions.`),
+    attachments: icsFile(req),
+  });
+};
+// -> the secondary agent taken off, with a calendar cancellation for them.
+export const sendSecondaryRemoved = (req, old, byName) => {
+  const l = req.listing, esc = Handlebars.escapeExpression;
+  return send({
+    to: old.email, replyTo: TEAM_TO()[0],
+    subject: `Update: you're off the open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
+    html: plain(`Hi ${esc(firstOf(old.name))},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} took you off the open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} as the secondary agent. ${esc(req.agent.name)} is still hosting it.<br><br>
+      The attached file removes it from your calendar. Reply to this email with any questions.`),
+    attachments: icsFile({ ...req, status: "cancelled", secondary: old }),
   });
 };
 

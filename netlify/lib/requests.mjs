@@ -88,14 +88,19 @@ export function knownAgents(all, agreements = []) {
   return [...by.values()].filter((p) => p.name).sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
 }
 
-// Who agents can pick as the secondary agent, and the team as host or secondary: everyone in knownAgents plus the
-// agent roster (texts.mjs; active agents, by their first email). [{ email, name }], by name.
+// Who agents can pick as the secondary agent, and the team as host or secondary: everyone in knownAgents, the
+// agent roster (texts.mjs; active agents, by their first email), and anyone who's been a secondary agent (the team
+// may have typed them in), by their latest name. [{ email, name }], by name.
 export function agentDirectory(all, agreements = [], roster = { agents: [] }) {
   const list = knownAgents(all, agreements).map(({ email, name }) => ({ email, name }));
   const have = new Set(list.map((a) => a.email));
   for (const a of roster.agents || []) {
     const emails = (a.emails || []).map((e) => String(e).toLowerCase());
     if (a.name && emails[0] && !emails.some((e) => have.has(e))) { list.push({ email: emails[0], name: a.name }); have.add(emails[0]); }
+  }
+  for (const r of [...all].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))) {
+    const s = r.secondary;
+    if (s?.email && s.name && !have.has(s.email)) { list.push({ email: s.email, name: s.name }); have.add(s.email); }
   }
   return list.sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
 }

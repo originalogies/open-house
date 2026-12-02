@@ -1,15 +1,18 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
 import { dayMeta, FIRST_HOUR, LAST_HOUR } from "../lib/week.mjs";
-import { getRequest, saveRequest, isTeam } from "../lib/requests.mjs";
+import { getRequest, saveRequest, isTeam, listRequests, agentDirectory } from "../lib/requests.mjs";
+import { listAgreements } from "../lib/agreement.mjs";
+import { getRoster } from "../lib/texts.mjs";
 import { sendDeclined } from "../lib/email.mjs";
 import { fmtRange } from "../lib/time.mjs";
 import { mode, agentReady, byHand, logEvent, listEvents, getInflight } from "../lib/mls.mjs";
 import { approveRequest } from "../lib/actions.mjs";
 import { openCancelRequest } from "../lib/changes.mjs";
 import { isMlsNumber } from "../lib/homes.mjs";
-import { feedbackOpen, withPhotoUrls } from "../lib/feedback.mjs";
+import { feedbackOpen, withPhotoUrls, endMs } from "../lib/feedback.mjs";
 
 // GET  /api/respond?id=...   -> request details for the team confirm page
+// GET  /api/respond?id=...&agents=1 -> { agents: [{ email, name }] } to choose the secondary agent from (agentDirectory)
 // POST /api/respond          -> { id, action: approve|decline, method: manual|agent, mlsEntered, reason }
 // Approving is approveRequest (actions.mjs): a home on the MLS needs "manual" (entered by hand, mlsEntered) or
 // "agent" (the AI agent enters it; needs MLS_BOOKING_MODE dry_run or live). With the AI agent the approve page
@@ -20,14 +23,21 @@ export default async (req) => {
   if (!isTeam(user.email)) return json(403, { error: "team_only" });
 
   if (req.method === "GET") {
-    const r = await getRequest(new URL(req.url).searchParams.get("id") || "");
+    const q = new URL(req.url).searchParams, r = await getRequest(q.get("id") || "");
     if (!r) return json(404, { error: "not_found" });
+    if (q.get("agents")) {
+      const [all, agreements, roster] = await Promise.all([listRequests(), listAgreements().catch(() => []), getRoster().catch(() => ({ agents: [] }))]);
+      return json(200, { agents: agentDirectory(all, agreements, roster).filter((a) => a.email !== r.agent.email.toLowerCase()) });
+    }
     const l = r.listing, d = dayMeta(r.iso), s = r.sync || null, inflight = await getInflight();
     return json(200, {
       id: r.id, status: r.status, address: `${l.addr}, ${l.city}, TX ${l.zip}`, mls: r.mls,
       when: `${d.label}, ${d.date}, ${fmtRange(r.from, r.to)}`, iso: r.iso, from: r.from, to: r.to, firstHour: FIRST_HOUR, lastHour: LAST_HOUR,
       agent: `${r.agent.name} (${r.agent.email})`, agentName: r.agent.name, phone: r.phone, notes: r.notes, decidedBy: r.decidedByName || null,
       secondary: r.secondary ? `${r.secondary.name} (${r.secondary.email})` : null, // the secondary agent (requests.mjs)
+      secondaryAgent: r.secondary ? { name: r.secondary.name, email: r.secondary.email } : null,
+      // What changing the secondary agent emails (setSecondary in actions.mjs): now, once approved, or nothing.
+      secondaryEmails: r.status === "pending" ? "on_approval" : r.sendEmails === false ? "off" : Date.now() >= endMs(r) ? "ended" : "now",
       cancelledBy: r.cancelledByName || null, addedBy: r.addedBy?.name || null, mode: mode(), onMls: isMlsNumber(r.mls),
       agentReady: agentReady(), method: r.mlsMethod || null, byHand: byHand(r),
       approving: r.approving ? { at: r.approving.at, byName: r.approving.byName } : null, emailFailed: !!r.confirmEmailFailed, noEmails: r.sendEmails === false,

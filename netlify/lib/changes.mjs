@@ -13,8 +13,10 @@ const sameBlock = (a, b) => !!a && !!b && a.iso === b.iso && a.from === b.from &
 
 // Team changes the date or hours of an approved open house. Returns an error message or null.
 // `external` is the listing's open houses already on the MLS ([{ iso, from, to }], from Repliers).
-// The request's own MLS entry is ignored, since it's the one being moved.
-export function checkChange(r, next, all, now = Date.now(), external = []) {
+// The request's own MLS entry is ignored, since it's the one being moved. With `enteredByHand` the team keeps the MLS
+// in step by hand, so an MLS open house at exactly the new hours is this one: they're making the portal match it
+// (say the hours were typed in wrong here but right on the MLS).
+export function checkChange(r, next, all, now = Date.now(), external = [], { enteredByHand = false } = {}) {
   if (r.status !== "approved") return "Only approved open houses can be changed.";
   if (now >= startMs(r)) return "This open house has already started.";
   const { iso, from, to } = next;
@@ -24,7 +26,7 @@ export function checkChange(r, next, all, now = Date.now(), external = []) {
   if (iso === r.iso && from === r.from && to === r.to) return "That's the same time it already has.";
   const moved = { ...r, iso, from, to };
   if (all.some((x) => x.id !== r.id && holdsSlot(x) && overlaps(x, moved))) return "Another approved open house already holds those hours.";
-  const own = [r.sync?.current, { iso: r.iso, from: r.from, to: r.to }];
+  const own = [r.sync?.current, { iso: r.iso, from: r.from, to: r.to }, enteredByHand && next];
   const clash = external.find((e) => !own.some((o) => sameBlock(o, e)) && e.iso === iso && e.from < to && from < e.to);
   if (clash) return `That overlaps an open house already on the MLS (${fmtH(clash.from)} to ${fmtH(clash.to)}).`;
   return null;

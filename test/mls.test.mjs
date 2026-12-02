@@ -194,6 +194,19 @@ test("team change rules", () => {
   assert.match(checkChange(r, { iso: "2026-10-25", from: 14.5, to: 16 }, [r, req({ id: "c".repeat(32), iso: "2026-10-25", from: 12, to: 15 })], NOW), /Another approved/);
 });
 
+test("team change rules: open houses already on the MLS", () => {
+  const r = req(), to = { iso: "2026-10-25", from: 10.5, to: 12.5 };
+  const mls = [{ iso: "2026-10-24", from: 13, to: 16 }, { iso: "2026-10-25", from: 10.5, to: 12.5 }];
+  assert.equal(checkChange(r, { iso: "2026-10-24", from: 14, to: 17 }, [r], NOW, [mls[0]]), null); // its own entry, being moved
+  assert.match(checkChange(r, to, [r], NOW, mls), /overlaps an open house already on the MLS \(10:30 AM to 12:30 PM\)/);
+  // Entered on the MLS by hand with the right hours and typed in wrong here: moving it to the MLS's hours is fine.
+  const byHand = { enteredByHand: true };
+  assert.equal(checkChange(r, to, [r], NOW, [mls[1]], byHand), null);
+  assert.match(checkChange(r, { iso: "2026-10-25", from: 10, to: 12 }, [r], NOW, [mls[1]], byHand), /already on the MLS/); // other hours: someone else's
+  // The AI agent placed it: its own entry is the one it recorded, not whatever sits at the new hours.
+  assert.match(checkChange(onMls(r), to, [r], NOW, mls), /already on the MLS/);
+});
+
 const agent = { email: "agent@synergyrealtors.com", name: "Pat Agent", team: false }, stranger = { email: "x@synergyrealtors.com", team: false }, team = { email: "t@georgeandnoonan.com", team: true };
 
 test("cancel rules: only the team cancels", () => {
