@@ -27,9 +27,11 @@ export function toE164(s) {
 export const fmtPhone = (e) => String(e || "").replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
 
 // ---- agents' mobile numbers --------------------------------------------------------------------------------
-// The agent roster: active agents with a mobile number, from the AGENTS tab of the team's "SYNERGY Database"
-// Google Sheet (Full Name, Synergy Status, Phone, Work Email, Personal Email). It's loaded by hand into the
-// open-house-agents store as "roster": { updatedAt, source, agents: [{ name, phone, emails }] }.
+// The agent roster: the Active agents on Synergy OS's Agent Roster (it replaced the "SYNERGY Database" sheet, Dec 2026,
+// which fell behind). Loaded by hand into the open-house-agents store as "roster":
+// { updatedAt, source, agents: [{ name, phone (E.164, or null), emails (work first), type ("agent", "broker" or
+// "referral") }] }. It gives the texts their phone numbers and the secondary agent pickers their agents
+// (agentDirectory and activeAgentDirectory in requests.mjs).
 const agentStore = () => getStore({ name: "open-house-agents", consistency: "strong" });
 export const getRoster = async () => (await agentStore().get("roster", { type: "json" })) || { agents: [] };
 export const saveRoster = (roster) => agentStore().setJSON("roster", roster);

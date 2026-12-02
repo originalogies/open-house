@@ -859,8 +859,7 @@ function trackHTML(r){
     <li class="${a}"><b>Confirmation email</b><span>Access details and a calendar invite${r.secondary ? `, for you and ${esc(r.secondary)}` : ""}</span></li>`;
 }
 // ---- the secondary agent (optional) ----
-// Any agent on the list (/api/agents: agents who have requested or signed the agreement, and the agent roster) can
-// be added. They're emailed the confirmation, the reminder and the calendar invite; the feedback stays with the agent
+// Any agent on the list (/api/agents: the current agents on the roster, Active in Synergy OS) can be added. They're emailed the confirmation, the reminder and the calendar invite; the feedback stays with the agent
 // who asked. The list loads the first time it's opened.
 let co=null, agentList=null;
 function setCo(a){

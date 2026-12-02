@@ -35,7 +35,7 @@ export const isHost = (r, email) => String(r.agent?.email || "").toLowerCase() =
 export const isSecondary = (r, email) => !!r.secondary?.email && r.secondary.email === String(email || "").toLowerCase();
 
 // Checks the secondary agent sent with a request. `b` is { email, name } or empty for none. Agents pick from the
-// directory (agentDirectory), whose name is used; the team may type anyone (`directory` null), name and email.
+// directory (activeAgentDirectory), whose name is used; the team may type anyone (`directory` null), name and email.
 // Returns { secondary } (null for none) or { error }.
 export function cleanSecondary(b, hostEmail, directory = null) {
   if (!b || (!b.email && !b.name)) return { secondary: null };
@@ -88,21 +88,41 @@ export function knownAgents(all, agreements = []) {
   return [...by.values()].filter((p) => p.name).sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
 }
 
-// Who agents can pick as the secondary agent, and the team as host or secondary: everyone in knownAgents, the
-// agent roster (texts.mjs; active agents, by their first email), and anyone who's been a secondary agent (the team
-// may have typed them in), by their latest name. [{ email, name }], by name.
+// The roster agents who can host an open house (texts.mjs; Active in Synergy OS): agents and brokers, not referral
+// agents, who don't practice. Each with their emails, lowercase.
+const hosts = (roster) => (roster?.agents || []).filter((a) => a.name && a.type !== "referral")
+  .map((a) => ({ name: a.name, emails: (a.emails || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean) }))
+  .filter((a) => a.emails.length);
+const byName = (a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email);
+
+// Who the team can pick as host or secondary agent: everyone in knownAgents, every roster agent (signed in or not,
+// by their first email), and anyone who's been a secondary agent (the team may have typed them in), by their latest
+// name. [{ email, name }], by name.
 export function agentDirectory(all, agreements = [], roster = { agents: [] }) {
   const list = knownAgents(all, agreements).map(({ email, name }) => ({ email, name }));
   const have = new Set(list.map((a) => a.email));
-  for (const a of roster.agents || []) {
-    const emails = (a.emails || []).map((e) => String(e).toLowerCase());
-    if (a.name && emails[0] && !emails.some((e) => have.has(e))) { list.push({ email: emails[0], name: a.name }); have.add(emails[0]); }
+  for (const a of hosts(roster)) {
+    if (!a.emails.some((e) => have.has(e))) { list.push({ email: a.emails[0], name: a.name }); have.add(a.emails[0]); }
   }
   for (const r of [...all].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))) {
     const s = r.secondary;
     if (s?.email && s.name && !have.has(s.email)) { list.push({ email: s.email, name: s.name }); have.add(s.email); }
   }
-  return list.sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
+  return list.sort(byName);
+}
+
+// Who an agent can pick as their secondary agent: only the roster's current agents (hosts), never the agent asking
+// (`me`, by any of their emails). Each is listed by the email they've used here, as host or secondary agent, so the
+// confirmations reach the inbox they sign in with; else their first roster email. With no roster loaded, the team's
+// list (agentDirectory) stands in, so agents can still add one. [{ email, name }], by name.
+export function activeAgentDirectory(all, agreements = [], roster = { agents: [] }, me = "") {
+  const current = hosts(roster);
+  if (!current.length) return agentDirectory(all, agreements, roster).filter((a) => a.email !== String(me).toLowerCase());
+  const used = new Set(all.flatMap((r) => [r.agent?.email, r.secondary?.email]).filter(Boolean).map((e) => String(e).toLowerCase()));
+  const mine = String(me || "").toLowerCase();
+  return current.filter((a) => !a.emails.includes(mine))
+    .map((a) => ({ email: a.emails.find((e) => used.has(e)) || a.emails[0], name: a.name }))
+    .sort(byName);
 }
 
 export const getRequest =(id) => (/^[a-f0-9]{32}$/.test(id) ? store().get(`req/${id}`, { type: "json" }) : null);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanSecondary, agentDirectory, historyFor, isSecondary } from "../netlify/lib/requests.mjs";
+import { cleanSecondary, agentDirectory, activeAgentDirectory, historyFor, isSecondary } from "../netlify/lib/requests.mjs";
 import { capture, ics, sendConfirmed, sendReminder, sendUpdated, sendCancelled, sendFeedbackAsk, sendDeclined, sendRequestSent } from "../netlify/lib/email.mjs";
 
 // The secondary agent on an open house (r.secondary in requests.mjs).
@@ -42,6 +42,36 @@ test("the agent directory joins past requesters, signed agreements and the roste
   const typed = [...all, req({ id: "d".repeat(32), createdAt: 5, secondary: { email: "new@example.com", name: "New Agent" } }),
     req({ id: "e".repeat(32), createdAt: 6, secondary: { email: "robin@synergyrealtors.com", name: "Robin Typed" } })];
   assert.deepEqual(agentDirectory(typed, agreements, roster).map((a) => a.name), ["Lee Park", "New Agent", "Pat Lee", "Robin Fox"]);
+});
+
+// The roster: the Active agents in Synergy OS, signed in here or not.
+const roster = { agents: [
+  { name: "Kaylee Rodriguez", phone: "+14695550100", emails: ["kaylee@synergyrealtors.com", "kaylee.tx@gmail.com"], type: "agent" },
+  { name: "Pat Lee", phone: "+18175550101", emails: ["pat.work@synergyrealtors.com", "pat@synergyrealtors.com"], type: "agent" },
+  { name: "Robin Fox", phone: "+18175550102", emails: ["robin@synergyrealtors.com", "robin.fox@gmail.com"], type: "broker" },
+  { name: "Rusty Refer", phone: "+18175550103", emails: ["rusty@example.com"], type: "referral" },
+] };
+// Past open houses: Sam left the company; Robin signed in with a personal email.
+const past = [req({ secondary: { email: "sam@synergyrealtors.com", name: "Sam Cruz" } }),
+  req({ id: "f".repeat(32), createdAt: 9, agent: { email: "robin.fox@gmail.com", name: "Robin Fox" }, secondary: undefined })];
+
+test("the team picks from everyone: past agents and every current roster agent, signed in or not", () => {
+  const names = agentDirectory(past, [], roster).map((a) => `${a.name} ${a.email}`);
+  assert.deepEqual(names, ["Kaylee Rodriguez kaylee@synergyrealtors.com", "Pat Lee pat@synergyrealtors.com",
+    "Robin Fox robin.fox@gmail.com", "Sam Cruz sam@synergyrealtors.com"]); // no referral agent
+});
+
+test("agents pick only from the current agents on the roster, never themselves", () => {
+  const list = activeAgentDirectory(past, [], roster, "Pat@synergyrealtors.com");
+  assert.deepEqual(list, [
+    { email: "kaylee@synergyrealtors.com", name: "Kaylee Rodriguez" }, // never signed in: their work email
+    { email: "robin.fox@gmail.com", name: "Robin Fox" },               // the email they use here
+  ]); // not Sam (gone), not Pat (asking, under either email), not the referral agent
+  assert.ok(cleanSecondary({ email: "sam@synergyrealtors.com" }, "pat@synergyrealtors.com", list).error);
+  assert.deepEqual(cleanSecondary({ email: "kaylee@synergyrealtors.com" }, "pat@synergyrealtors.com", list).secondary,
+    { email: "kaylee@synergyrealtors.com", name: "Kaylee Rodriguez" });
+  // No roster loaded: the team's list stands in, without the agent.
+  assert.deepEqual(activeAgentDirectory(past, [], { agents: [] }, "pat@synergyrealtors.com").map((a) => a.name), ["Robin Fox", "Sam Cruz"]);
 });
 
 test("My Requests shows the secondary agent's open houses too, without the feedback or the notes", () => {

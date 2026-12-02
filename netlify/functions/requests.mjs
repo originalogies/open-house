@@ -1,6 +1,6 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
 import { offeredListings, snapshot } from "../lib/listings.mjs";
-import { listRequests, saveRequest, newId, overlaps, historyFor, openRequestsOf, holdsSlot, cleanSecondary, agentDirectory } from "../lib/requests.mjs";
+import { listRequests, saveRequest, newId, overlaps, historyFor, openRequestsOf, holdsSlot, cleanSecondary, activeAgentDirectory } from "../lib/requests.mjs";
 import { listAgreements } from "../lib/agreement.mjs";
 import { getRoster } from "../lib/texts.mjs";
 import { sendRequestReceived, sendRequestSent, siteFor } from "../lib/email.mjs";
@@ -50,7 +50,7 @@ export default async (req) => {
   let secondary = null;
   if (b.secondary?.email) {
     const [agreements, roster] = await Promise.all([listAgreements().catch(() => []), getRoster().catch(() => ({ agents: [] }))]);
-    const s = cleanSecondary({ email: b.secondary.email }, user.email, agentDirectory(all, agreements, roster));
+    const s = cleanSecondary({ email: b.secondary.email }, user.email, activeAgentDirectory(all, agreements, roster, user.email));
     if (s.error) return json(400, { error: "invalid_secondary", message: s.error });
     secondary = s.secondary;
   }
