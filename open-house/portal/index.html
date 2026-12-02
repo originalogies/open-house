@@ -519,7 +519,7 @@ async function loadListings(){
   homes = [...d.listings.filter(h => !isLocked(h)), ...d.listings.filter(isLocked)]; DAYS = d.week; OPEN = d.open || Object.keys(d.week); FIRST = d.firstHour; LAST = d.lastHour;
   return d;
 }
-document.addEventListener("signedin", async () => {
+document.addEventListener("signedin", async (e) => {
   const d = await loadListings();
   if(!d) return;
   const part = (iso,o) => new Date(iso+"T12:00:00Z").toLocaleDateString("en-US",Object.assign({timeZone:"UTC"},o));
@@ -538,14 +538,18 @@ document.addEventListener("signedin", async () => {
   if(d.cutoffEnabled) dl.innerHTML = 'Requests close <em>'+esc(d.closesLabel)+'</em>.';
   renderGrid();
   if(!homes.length) grid.innerHTML = `<p class="empty">No homes are open for requests yet this ${weekendOnly ? "weekend" : "week"}. Check back soon.</p>`;
-  showWelcome();
+  showWelcome(e.detail);
 });
 
-// The first visit on this device opens "How it works", with its film playing (shown still, with controls, to
-// anyone who has asked for less motion). Closing it any way, the button, Escape or a tap outside, means it
-// won't open here again. No film to play, and it's the words alone.
-function showWelcome(){
-  try { if(localStorage.getItem("ohWelcomeSeen")) return; } catch { return; } // nowhere to remember it: don't open it every visit
+// The first time an agent signs in, the weekend page opens "How it works", with its film playing (shown still,
+// with controls, to anyone who has asked for less motion). Closing it any way, the button, Escape or a tap
+// outside, records it on their account (/api/welcome), so it won't open again on any phone or computer.
+// No film to play, and it's the words alone.
+function showWelcome(u){
+  if(!u || u.welcomeSeen) return;
+  const seen = () => fetch("/api/welcome", { method:"POST" }).catch(() => {});
+  let here = false; try { here = !!localStorage.getItem("ohWelcomeSeen"); } catch {}
+  if(here) return void seen(); // already seen in this browser, before it was kept on the account
   const d = $("welcome"), film = $("welcomeFilm");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   film.controls = still;
@@ -554,7 +558,7 @@ function showWelcome(){
   film.addEventListener("canplay", () => { if(!still && d.open) film.play().catch(() => {}); }, { once:true });
   film.preload = "auto"; film.load();
   d.addEventListener("click", e => { if(e.target === d) d.close(); }); // the backdrop
-  d.addEventListener("close", () => { film.pause(); try { localStorage.setItem("ohWelcomeSeen", "1"); } catch {} }, { once:true });
+  d.addEventListener("close", () => { film.pause(); seen(); }, { once:true });
   d.showModal();
 }
 
