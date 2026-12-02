@@ -11,7 +11,7 @@ All emails send from openhouse@synergyrealtors.com. Merge fields use `{{double_b
 | 5 | Feedback Request | Hosting agent | As an approved open house ends (only within 3 days of it) | How did your open house at {{address}} go? |
 | 5 | Feedback Reminder (same template, `is_reminder`) | Hosting agent | Once, 3 hours after it ends if no feedback yet, or when the team presses "Email a reminder" | Reminder: how did your open house at {{address}} go? |
 
-The hourly job runs on the hour, which is when open houses end, so the feedback request goes out as the open house ends. The team's copy of an agent's feedback has no HTML template; it's a short email built in `netlify/lib/email.mjs`:
+The reminders job runs on the hour and half hour, which is when open houses end, so the feedback request goes out as the open house ends. The team's copy of an agent's feedback has no HTML template; it's a short email built in `netlify/lib/email.mjs`:
 
 | Email | Sent to | Trigger | Subject |
 |-------|---------|---------|---------|
@@ -27,6 +27,8 @@ Listing: `address`, `city`, `zip`, `mls_number`, `list_price`, `photo_url`, `map
 Request: `request_id`, `day_name`, `date`, `time_range`, `received_at`, `agent_notes`, `other_requests`, `relative_day` ("tomorrow"), `arrival_time` (start minus 30 minutes)
 
 Agent: `agent_name`, `agent_first_name`, `agent_phone` (only on older requests; the form no longer asks for it), `agent_email`
+
+Secondary agent: `secondary_name`, `secondary_email` (empty when the request has none; templates 1 to 4 show a Secondary agent row only when it's set). The secondary agent is sent templates 3 and 4, and the Updated and Cancelled emails, with the hosting agent.
 
 Approval: `approve_url`, `decline_url`, `approver_name`, `approved_at`, `ics_url`
 

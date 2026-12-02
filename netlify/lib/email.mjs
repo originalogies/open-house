@@ -18,6 +18,10 @@ export const TEAM_CALENDAR = { name: "George & Noonan Team", email: "team@george
 // it, e.g. with your own address while testing).
 export const FEEDBACK_TO = () => (process.env.FEEDBACK_EMAIL || "team@georgeandnoonan.com").split(",").map((s) => s.trim());
 const withCalendar = (to) => [...new Set([...to, TEAM_CALENDAR.email])];
+// The agents on an open house: the one hosting it, and the secondary agent when there is one (r.secondary,
+// requests.mjs). Both get the Confirmed, Reminder, Updated and Cancelled emails; the rest go to the hosting agent alone.
+const agentsOf = (req) => [req.agent.email, ...(req.secondary?.email ? [req.secondary.email] : [])];
+const firstOf = (name) => String(name || "").split(" ")[0];
 
 const money = (n) => "$" + n.toLocaleString("en-US");
 const compile = Object.fromEntries(Object.entries(T).map(([k, v]) => [k, Handlebars.compile(v)]));
@@ -49,6 +53,7 @@ export function fields(req, extra = {}) {
     relative_day: "tomorrow", arrival_time: fmtArrival(req.from),
     agent_name: req.agent.name, agent_first_name: (req.agent.name || "").split(" ")[0] || req.agent.name,
     agent_phone: req.phone || "", agent_email: req.agent.email,
+    secondary_name: req.secondary?.name || "", secondary_email: req.secondary?.email || "",
     approver_name: req.decidedByName || "", approved_at: req.decidedAt ? fmtReceived(req.decidedAt) : "",
     ics_url: `${site(req)}/api/ics?id=${req.id}`,
     instructions: [],
@@ -65,7 +70,8 @@ export function ics(req) {
   const cancelled = req.status === "cancelled";
   const z = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const esc = (s) => String(s).replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
-  // Guests: the hosting agent and the George & Noonan team. Names are quoted; a name can't contain a quote.
+  // Guests: the hosting agent, the secondary agent when there is one, and the George & Noonan team. Names are
+  // quoted; a name can't contain a quote.
   const who = (name, email) => `CN="${String(name || email).replace(/["\r\n]/g, "")}":mailto:${email}`;
   const guest = (name, email) => `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE;${who(name, email)}`;
   return [
@@ -74,7 +80,8 @@ export function ics(req) {
     `DTSTART:${z(chicagoToUtc(iso, req.from))}`, `DTEND:${z(chicagoToUtc(iso, req.to))}`,
     `SUMMARY:${esc("Open house: " + place(l))}`, `LOCATION:${esc(`${l.addr}, ${l.city}, TX ${l.zip}`)}`,
     `ORGANIZER;${who(TEAM_CALENDAR.name, TEAM_CALENDAR.email)}`,
-    guest(req.agent.name, req.agent.email), guest(TEAM_CALENDAR.name, TEAM_CALENDAR.email),
+    guest(req.agent.name, req.agent.email), ...(req.secondary?.email ? [guest(req.secondary.name, req.secondary.email)] : []),
+    guest(TEAM_CALENDAR.name, TEAM_CALENDAR.email),
     ...(cancelled ? ["STATUS:CANCELLED"] : ["BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:Open house starts soon", "END:VALARM"]),
     "END:VEVENT", "END:VCALENDAR",
   ].map(fold).join("\r\n") + "\r\n";
@@ -137,22 +144,22 @@ export const sendRequestSent = (req) =>
     html: compile.requestSent(fields(req)),
   });
 
-// Confirmed -> agent + team, with calendar invite and access details.
+// Confirmed -> agent, secondary agent + team, with calendar invite and access details.
 export const sendConfirmed = async (req) => {
   const l = req.listing, d = dayMeta(req.iso), info = await infoOf(req.mls);
   return send({
-    to: withCalendar([req.agent.email, ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Confirmed: open house at ${place(l)}, ${d.label} ${d.date}, ${fmtRange(req.from, req.to)}`,
     html: compile.requestConfirmed(fields(req, { access_details: info.access || "No access details were provided. Ask the George & Noonan team.", instructions: agentInstructions(info.instr) })),
     attachments: [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }],
   });
 };
 
-// Reminder -> agent + team, day before at 9:00 AM CT.
+// Reminder -> agent, secondary agent + team, day before at 9:00 AM CT.
 export const sendReminder = async (req) => {
   const l = req.listing, info = await infoOf(req.mls);
   return send({
-    to: [req.agent.email, ...TEAM_TO()], replyTo: TEAM_TO()[0],
+    to: [...new Set([...agentsOf(req), ...TEAM_TO()])], replyTo: TEAM_TO()[0],
     subject: `Reminder: open house at ${place(l)} tomorrow, ${fmtRange(req.from, req.to)}`,
     html: compile.reminder(fields(req, { access_details: info.access || "No access details were provided. Ask the George & Noonan team.", instructions: agentInstructions(info.instr) })),
   });
@@ -176,27 +183,27 @@ const plain = (html) => `<p style="font-family:Arial,sans-serif;font-size:15px;l
 const icsFile = (req) => [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }];
 const when = (iso, from, to) => { const d = dayMeta(iso); return `${d.label}, ${d.date}, ${fmtRange(from, to)}`; };
 
-// Team changed the time of an approved open house -> agent + team, with an updated calendar invite.
+// Team changed the time of an approved open house -> agent, secondary agent + team, with an updated calendar invite.
 export const sendUpdated = (req, before, byName) => {
   const l = req.listing, esc = Handlebars.escapeExpression;
   return send({
-    to: withCalendar([req.agent.email, ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Updated: open house at ${place(l)}, now ${when(req.iso, req.from, req.to)}`,
-    html: plain(`Hi ${esc((req.agent.name || "").split(" ")[0])},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} changed your open house at ${esc(place(l))}.<br><br>
+    html: plain(`Hi ${esc(firstOf(req.agent.name))}${req.secondary ? ` and ${esc(firstOf(req.secondary.name))}` : ""},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} changed your open house at ${esc(place(l))}.<br><br>
       <b>Was:</b> ${esc(when(before.iso, before.from, before.to))}<br><b>Now:</b> ${esc(when(req.iso, req.from, req.to))}<br><br>
       The attached calendar invite updates the event on your calendar. Your access details are unchanged; you'll get a reminder the day before. Reply to this email with any questions.`),
     attachments: icsFile(req),
   });
 };
 
-// Approved open house cancelled by the team (atRequest: because the agent asked) -> agent + team,
+// Approved open house cancelled by the team (atRequest: because the agent asked) -> agent, secondary agent + team,
 // with a calendar cancellation.
 export const sendCancelled = (req, byName, atRequest) => {
   const l = req.listing, esc = Handlebars.escapeExpression;
   return send({
-    to: withCalendar([req.agent.email, ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Cancelled: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`The open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} hosted by ${esc(req.agent.name)} has been cancelled${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ` at ${esc(req.agent.name)}'s request` : ""}.<br><br>
+    html: plain(`The open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""} has been cancelled${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ` at ${esc(req.agent.name)}'s request` : ""}.<br><br>
       The attached file removes it from your calendar. Those hours are open again for other requests.`),
     attachments: icsFile(req),
   });
@@ -268,7 +275,7 @@ export const sendFeedbackToTeam = (req) => {
     to: FEEDBACK_TO(), replyTo: req.agent.email,
     subject: `${f.brokerFlag ? "⚠ Flagged for broker: " : "Open house feedback: "}${l.addr}, ${dayMeta(req.iso).label} ${dayMeta(req.iso).date}`,
     html: plain(`${f.brokerFlag ? `<b style="color:#A12B2B;">⚠ ${esc(req.agent.name)} flagged this for the broker.</b><br><br>` : ""}
-      <b>${esc(req.agent.name)}</b> hosted the open house at ${esc(l.addr)} (MLS# ${esc(req.mls)}) on ${esc(when(req.iso, req.from, req.to))}.<br><br>
+      <b>${esc(req.agent.name)}</b>${req.secondary ? ` (with ${esc(req.secondary.name)}, secondary agent)` : ""} hosted the open house at ${esc(l.addr)} (MLS# ${esc(req.mls)}) on ${esc(when(req.iso, req.from, req.to))}.<br><br>
       <b>Groups:</b> ${f.visitors}<br><b>Level of Interest:</b> ${esc(interest)}<br><b>Price:</b> ${esc(price)}<br><br>
       ${block("What guests liked", f.liked)}${block("What guests didn't like", f.disliked)}${f.forSeller ? block("Additional feedback", f.forSeller) : ""}
       <b>Notes for the team</b><br>${f.teamNotes ? para(f.teamNotes) : "None"}<br><br>

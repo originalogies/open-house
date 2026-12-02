@@ -9,7 +9,7 @@ import { addressKey, photoType } from "./homes.mjs";
 // guests), and `interest` their Level of Interest.
 // The guest feedback (liked, disliked, price, forSeller) is written to help the seller and the team
 // sell the home. Feedback sent before those questions existed has `happened` in their place.
-// Only the George & Noonan team and the agent who hosted see it.
+// Only the George & Noonan team and the agent who hosted see it (not the secondary agent, requests.mjs).
 
 const HOUR = 60 * 60 * 1000;
 export const INTEREST = { lots: "Lots", some: "Some", little: "Little" };
@@ -27,15 +27,15 @@ export const MAX_FEEDBACK_PHOTO_BYTES = 3 * 1024 * 1024; // the page shrinks pho
 
 export const endMs = (r) => chicagoToUtc(r.iso, r.to).getTime();
 
-// The hourly job runs on the hour, when open houses end. It counts an open house as ended from a few minutes
-// before, so a run that starts a moment early still sends the feedback email at the end rather than an hour later,
+// The reminders job runs on the hour and half hour, when open houses end. It counts an open house as ended from a few
+// minutes before, so a run that starts a moment early still sends the feedback email at the end rather than 30 minutes later,
 // and the form opens as early so the link in that email works.
 const EARLY = 5 * 60 * 1000;
 
 // The agent can leave feedback once an approved open house has ended.
 export const feedbackOpen = (r, now = Date.now()) => r.status === "approved" && now >= endMs(r) - EARLY;
 
-// What the hourly job owes this request: "ask" when it ends, one "remind" 3 hours after it ends if there's still
+// What the reminders job owes this request: "ask" when it ends, one "remind" 3 hours after it ends if there's still
 // no feedback (and at least 2 hours after the ask, should the ask go out late), or nothing. Nothing is sent about
 // open houses that ended more than 3 days ago, so agents aren't emailed about old open houses.
 const REMIND_AFTER = 3 * HOUR;
@@ -124,7 +124,8 @@ export function feedbackByHome(requests, now = Date.now()) {
       price: Object.fromEntries(Object.keys(PRICE).map((k) => [k, sent.filter((f) => f.price === k).length])),
       flags: sent.filter((f) => f.brokerFlag).length, lastIso: entries[0].iso,
       openHouses: entries.map((r) => ({ id: r.id, mls: r.mls, iso: r.iso, from: r.from, to: r.to,
-        agent: { name: r.agent.name, email: r.agent.email }, feedback: r.feedback ? withPhotoUrls(r) : null,
+        agent: { name: r.agent.name, email: r.agent.email }, secondary: r.secondary ? { name: r.secondary.name, email: r.secondary.email } : null,
+        feedback: r.feedback ? withPhotoUrls(r) : null,
         // Whether the agent was emailed a feedback link. History imported from the calendar or added by hand never is.
         emailed: !!r.feedbackAskedAt && !r.imported,
         // Reminders the team sent from the Admin Console: how many, and the latest.

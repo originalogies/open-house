@@ -1,5 +1,5 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
-import { getRequest, saveRequest } from "../lib/requests.mjs";
+import { getRequest, saveRequest, isHost, isSecondary } from "../lib/requests.mjs";
 import { sendFeedbackToTeam } from "../lib/email.mjs";
 import { feedbackOpen, cleanFeedback, endMs, withPhotoUrls, feedbackPhotoUrl, saveFeedbackPhoto, deleteFeedbackPhoto, MAX_FEEDBACK_PHOTOS, PRACTICE_ID, isPractice } from "../lib/feedback.mjs";
 import { sampleOpenHouse } from "../lib/email-previews.mjs";
@@ -14,7 +14,8 @@ import { textTeamFeedback } from "../lib/texts.mjs";
 // POST /api/feedback { id, action: "photo", data }      add a JPEG or PNG to the form -> { photos }
 // POST /api/feedback { id, action: "unphoto", photo }   take one off again           -> { photos }
 // Only the agent who hosted can see or send it, once, after the open house ends. The team is emailed, and it goes out as a
-// group text to the agent, Troy, Lucy and London (texts.mjs).
+// group text to the agent, Troy, Lucy and London (texts.mjs). The secondary agent (requests.mjs) sees the open house
+// itself, with role "secondary", and whether feedback was sent, but not the feedback, the notes or the form.
 export default async (req) => {
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
@@ -24,14 +25,25 @@ export default async (req) => {
   const b = isPost ? await req.json().catch(() => null) : { id: new URL(req.url).searchParams.get("id") };
   if (b && isPractice(b.id)) return practice(isPost, b);
   const r =b && (await getRequest(String(b.id || "")));
-  // Agents only see their own open houses; anyone else's id looks like it doesn't exist.
-  if (!r || r.agent.email !== user.email) return json(404, { error: "not_found" });
+  // Agents only see their own open houses (and ones they're the secondary agent on); anyone else's id looks like it doesn't exist.
+  const host = !!r && isHost(r, user.email);
+  if (!r || !(host || isSecondary(r, user.email))) return json(404, { error: "not_found" });
+  if (!host) {
+    if (isPost) return json(403, { error: "not_host", message: `Only ${r.agent.name}, who hosted, can send the feedback.` });
+    const d = dayMeta(r.iso), l = r.listing || {};
+    return json(200, {
+      id: r.id, addr: l.addr, city: l.city, img: l.img || null, day: d.label, date: d.date, time: fmtRange(r.from, r.to),
+      role: "secondary", hostName: r.agent.name, open: false, status: r.status, endsAt: endMs(r), feedback: null, feedbackSent: !!r.feedback,
+      iso: r.iso, decidedBy: r.decidedByName || null, notes: "", cancelRequested: openCancelRequest(r), photos: [],
+    });
+  }
   const pending = () => (r.feedbackPhotos || []).map((p) => ({ id: p, url: feedbackPhotoUrl(r.id, p) }));
 
   if (!isPost) {
     const d = dayMeta(r.iso), l = r.listing || {};
     return json(200, {
       id: r.id, addr: l.addr, city: l.city, img: l.img || null, day: d.label, date: d.date, time: fmtRange(r.from, r.to),
+      role: "host", secondaryName: r.secondary?.name || null,
       open: feedbackOpen(r), status: r.status, endsAt: endMs(r), feedback: r.feedback ? withPhotoUrls(r) : null,
       iso: r.iso, decidedBy: r.decidedByName || null, notes: r.notes || "", cancelRequested: openCancelRequest(r),
       photos: r.feedback ? [] : pending(),

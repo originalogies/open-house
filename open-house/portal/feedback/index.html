@@ -130,7 +130,8 @@ const heading = (title, lede) => { $("title").textContent = title; $("lede").tex
 const homeCard = o => { const [c, t] = statusPill(o); return `<div class="card fb-home">
     ${o.img ? `<img class="thumb" src="${esc(photoSrc(o.img, "small"))}" alt="" onerror="this.style.visibility='hidden'">` : '<div class="thumb"></div>'}
     <div><div class="a">${esc(o.addr)}, ${esc(o.city)}</div><div class="w">${esc(o.day)}, ${esc(o.date)}${o.iso && o.iso.slice(0,4) !== todayIso().slice(0,4) ? `, ${o.iso.slice(0,4)}` : ""} · ${esc(o.time)}</div>
-      <div class="st"><span class="pill ${c}">${esc(t)}</span>${o.status === "approved" && o.decidedBy ? `<span>Approved by ${esc(o.decidedBy)}</span>` : ""}</div></div>
+      <div class="st"><span class="pill ${c}">${esc(t)}</span>${o.status === "approved" && o.decidedBy ? `<span>Approved by ${esc(o.decidedBy)}</span>` : ""}</div>
+      ${o.role === "secondary" ? `<div class="w">You're the secondary agent. ${esc(o.hostName)} ${o.status === "approved" && Date.now() >= o.endsAt ? "hosted" : "is hosting"}.</div>` : o.secondaryName ? `<div class="w">With ${esc(o.secondaryName)}, secondary agent</div>` : ""}</div>
     ${o.notes ? `<div class="rq"><b>Your note with the request</b>${esc(o.notes)}</div>` : ""}</div>`; };
 
 // justSent: right after submitting ("sent" or "email_failed"); otherwise the agent came back to look at it.
@@ -277,6 +278,17 @@ async function load(){
   if (!r || !r.ok) { box.innerHTML = `<p class="muted">${r && r.status === 404 ? 'We couldn\'t find that open house on your account. <a href="/my-open-houses/">See your open houses</a>.' : "Could not load this open house. Refresh to try again."}</p>`; return; }
   const o = await r.json();
   if (o.feedback) { draft.clear(); return showSent(o, o.feedback); }  // coming back later: it was sent (by them or the team)
+  // The secondary agent sees the open house, not the feedback: the agent who asked for it sends that.
+  if (o.role === "secondary") {
+    heading("Your open house", "");
+    const first = esc(String(o.hostName || "").split(" ")[0]);
+    const msg = o.status === "pending" ? `The George &amp; Noonan team hasn't answered ${first}'s request yet. You'll get the confirmation email too if it's approved.`
+      : o.status !== "approved" ? "This open house didn't take place."
+      : Date.now() < o.endsAt ? `You'll get the reminder the day before. After the open house, ${first} sends the feedback to the team.`
+      : o.feedbackSent ? `${first} sent the feedback to the George &amp; Noonan team.` : `${first} sends the feedback to the George &amp; Noonan team.`;
+    box.innerHTML = homeCard(o) + `<p class="muted">${msg}</p><p><a href="/my-open-houses/">Back to My Requests</a></p>`;
+    return;
+  }
   if (!o.open) {
     heading("Your open house", "");
     const msg = o.status === "approved" ? "You can leave feedback once this open house ends. We'll email you a link."

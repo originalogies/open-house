@@ -161,10 +161,12 @@ h3{font-size:1rem;margin:0 0 10px;font-weight:600}
 .day span{font-size:.82rem;color:var(--muted)}
 .day[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .day:disabled{opacity:.45;cursor:not-allowed}
-/* Time picker: the open hours as a day view (see renderSlots). Labels sit on the lines between the hours. */
+/* Time picker: the open hours as a day view, a row per half hour (see renderSlots). Labels sit on the lines between them. */
 .timeline{position:relative;margin:10px 0 24px 68px;border-bottom:1px solid var(--line);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .tl-hr{display:block;box-sizing:border-box;width:100%;height:44px;margin:0;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;cursor:pointer;touch-action:manipulation}
 .tl-hr:disabled{cursor:default}
+.tl-hr.half{border-top-style:dashed}
+.tl-t.half{font-size:.72rem;opacity:.75}
 @media (hover:hover){.tl-hr:not(:disabled):hover{background:var(--accent-soft)}}
 .tl-t{position:absolute;left:-68px;width:58px;text-align:right;font-size:.78rem;color:var(--muted);transform:translateY(-50%);white-space:nowrap;pointer-events:none}
 .tl-b{position:absolute;left:4px;right:4px;box-sizing:border-box;border-radius:8px;padding:9px 10px;font-size:.84rem;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
@@ -192,6 +194,22 @@ textarea{width:100%;min-height:72px;border:1.5px solid var(--line);border-radius
 .step{scroll-margin:12px 0 96px} /* room for the request bar pinned to the bottom when a step scrolls into view */
 @keyframes stepIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 #stepSend .fine{margin:8px 0 0}
+/* Secondary agent (optional): "Add a secondary agent" opens a search of the agents by name; tap one to pick them. */
+.co{margin:0 0 18px}
+.co-add{display:flex;align-items:baseline;gap:8px;width:100%;min-height:44px;box-sizing:border-box;border:1.5px dashed var(--line);border-radius:10px;padding:10px 12px;background:none;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;text-align:left}
+.co-add span{font-weight:400;color:var(--muted);font-size:.85rem}
+.co input{width:100%;box-sizing:border-box;min-height:44px;border:1.5px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
+.co-list{list-style:none;margin:6px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.co-list:empty{display:none}
+.co-list button{display:block;width:100%;min-height:44px;padding:9px 12px;border:0;border-top:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.co-list li:first-child button{border-top:0}
+.co-list small{display:block;color:var(--muted);font-size:.8rem;overflow:hidden;text-overflow:ellipsis}
+.co-none{padding:10px 12px;color:var(--muted);font-size:.9rem}
+.co-chosen{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;box-sizing:border-box;border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:6px 6px 6px 12px}
+.co-chosen span{min-width:0}
+.co-chosen small{display:block;color:var(--muted);font-size:.8rem}
+.co-chosen button{min-height:44px;border:0;background:none;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;padding:0 10px;flex:none}
+.co-add[hidden],.co-chosen[hidden]{display:none}
 /* The request button stays within reach at the bottom of the sheet while the times are on screen. */
 .send{position:sticky;bottom:0;z-index:1;background:var(--surface);margin:16px -24px 0;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
 .send .primary{margin-top:0}
@@ -377,14 +395,24 @@ footer .foot-links a{color:inherit}
       <section class="step" id="stepTime" hidden>
         <div class="time-head">
           <h3>Choose a time</h3>
-          <span class="tip"><button type="button" class="info" aria-label="How to choose a time" aria-describedby="timeTip"><i class="tip-i" aria-hidden="true">i</i></button><span class="tip-text" role="tooltip" id="timeTip">Tap the hour you'd like to start. Tap a later hour, or drag the bottom edge, to make it longer. Drag the block to move it, or drag its top or bottom edge to change the time.</span></span>
+          <span class="tip"><button type="button" class="info" aria-label="How to choose a time" aria-describedby="timeTip"><i class="tip-i" aria-hidden="true">i</i></button><span class="tip-text" role="tooltip" id="timeTip">Tap the time you'd like to start: that picks an hour. Tap a later time, or drag the bottom edge, to make it longer. Drag the block to move it, or drag its top or bottom edge to change the time in half hours.</span></span>
         </div>
         <div class="timeline" id="slots"></div>
         <p class="hint" id="hint" aria-live="polite"></p>
       </section>
       <section class="step" id="stepSend" hidden>
+        <div class="co" id="co">
+          <button type="button" class="co-add" id="coAdd" aria-expanded="false">+ Add a secondary agent <span>(optional)</span></button>
+          <div id="coPick" hidden>
+            <label class="note" for="coSearch">Secondary agent</label>
+            <input id="coSearch" type="search" placeholder="Search by name" autocomplete="off" autocapitalize="words" spellcheck="false" aria-controls="coList">
+            <ul class="co-list" id="coList" aria-live="polite"></ul>
+          </div>
+          <div class="co-chosen" id="coChosen" hidden></div>
+          <p class="fine" id="coNote" hidden>They get the confirmation, the reminder and the calendar invite too. You send the feedback after.</p>
+        </div>
         <label class="note" for="notes">Notes for the listing team (optional)</label>
-        <textarea id="notes" placeholder="Anything they should know, like a co-host or signage plans"></textarea>
+        <textarea id="notes" placeholder="Anything they should know, like signage plans"></textarea>
         <p class="fine">This is a request, not a booking. Nothing goes on the MLS until a George &amp; Noonan team member approves it.</p>
       </section>
       <div class="send" id="send" hidden>
@@ -416,7 +444,8 @@ let homes = [], DAYS = {}, OPEN = [], FIRST = 9, LAST = 19;
 const daysFor = h => OPEN.filter(k => h.days.includes(k));
 const $ = id => document.getElementById(id);
 const money = n => "$" + n.toLocaleString("en-US");
-const fmt = h => { const ap=h>=12?"PM":"AM"; const x=h%12||12; return x+":00 "+ap; };
+// Times are hours of the day in half-hour steps: 13.5 is 1:30 PM.
+const fmt = h => { const w=Math.floor(h), m=Math.round((h-w)*60); return `${w%12||12}:${String(m).padStart(2,"0")} ${w>=12?"PM":"AM"}`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mine = () => cur.mine;
 const isTaken = (d,h) => cur.taken.some(t => t.day===d && h>=t.from && h<t.to);
@@ -579,7 +608,7 @@ async function askToCancel(id, what, showError){
 }
 
 // Sheet
-let cur=null, day=null, sel=null, lastFocus=null; // sel = {from,to}: the request's start and end, on the hour
+let cur=null, day=null, sel=null, lastFocus=null; // sel = {from,to}: the request's start and end, on the hour or half hour
 function openSheet(i, trigger){
   if(isLocked(homes[i])) return;
   cur = homes[i]; day=null; sel=null; lastFocus=trigger;
@@ -623,14 +652,16 @@ function renderDays(){
     d.appendChild(b);
   });
 }
-// The time picker is the open hours stacked like a calendar's day view: times sit on the lines and each row is an
-// hour, so a booking from 1:00 to 3:00 is one block that ends on the 3:00 line. Tapping an hour picks it, and
-// tapping a later hour right after stretches the request to it. The request's block drags to move it, and its top
-// and bottom handles drag to change the start and end (the arrow keys do the same). On a computer, dragging
-// across empty hours picks them too; on a phone that drag scrolls the sheet instead.
-const ROW = 44; // px per hour, a comfortable tap target
-const free = (from,to) => { for(let x=from;x<to;x++) if(blocked(day,x)) return false; return true; };
-const hours = n => `${n} ${n===1?"hour":"hours"}`;
+// The time picker is the open hours stacked like a calendar's day view: times sit on the lines and each row is a
+// half hour, so a booking from 1:00 to 3:00 is one block that ends on the 3:00 line. Tapping a time picks an hour
+// from it (or the half hour, when the next one is booked), and tapping a later time right after stretches the
+// request to it. The request's block drags to move it, and its top and bottom handles drag to change the start and
+// end, in half hours (the arrow keys do the same). On a computer, dragging across empty rows picks them too; on a
+// phone that drag scrolls the sheet instead.
+const STEP = 0.5, ROW = 44; // a half hour, and its height in px: a comfortable tap target
+const px = h => (h-FIRST)/STEP*ROW; // where a time's line sits
+const free = (from,to) => { for(let x=from;x<to;x+=STEP) if(blocked(day,x)) return false; return true; };
+const hours = n => n===0.5 ? "30 minutes" : `${n} ${n===1?"hour":"hours"}`;
 // A block's times, short enough for a narrow phone: "1:00 to 3:00 PM".
 const short = r => (r.from<12)===(r.to<12) ? `${fmt(r.from).slice(0,-3)} to ${fmt(r.to)}` : range(r);
 // Hours held by others for the day, overlapping ones joined (an approved request that's also on the MLS is one block).
@@ -642,19 +673,19 @@ function heldSpans(){
   });
   return out;
 }
-const blockAt = (r,cls,html) => `<div class="tl-b ${cls}" style="top:${(r.from-FIRST)*ROW+2}px;height:${(r.to-r.from)*ROW-3}px">${html}</div>`;
+const blockAt = (r,cls,html) => `<div class="tl-b ${cls}" style="top:${px(r.from)+2}px;height:${(r.to-r.from)/STEP*ROW-3}px">${html}</div>`;
 function renderSlots(){
   const tl=$("slots");
   if(!day){ tl.innerHTML=""; $("hint").textContent=""; update(); return; } // the time step stays hidden until a day is chosen
   let h="";
-  for(let x=FIRST;x<LAST;x++) h += `<button type="button" class="tl-hr" data-h="${x}"${blocked(day,x) ? " disabled" : ""} aria-label="${fmt(x)} to ${fmt(x+1)}${isMine(day,x) ? ", your request" : blocked(day,x) ? ", booked" : ""}"></button>`;
-  for(let x=FIRST;x<=LAST;x++) h += `<span class="tl-t" style="top:${(x-FIRST)*ROW}px" aria-hidden="true">${fmt(x)}</span>`;
+  for(let x=FIRST;x<LAST;x+=STEP) h += `<button type="button" class="tl-hr${x%1 ? " half" : ""}" data-h="${x}"${blocked(day,x) ? " disabled" : ""} aria-label="${fmt(x)} to ${fmt(x+STEP)}${isMine(day,x) ? ", your request" : blocked(day,x) ? ", booked" : ""}"></button>`;
+  for(let x=FIRST;x<=LAST;x+=STEP) h += `<span class="tl-t${x%1 ? " half" : ""}" style="top:${px(x)}px" aria-hidden="true">${x%1 ? fmt(x).slice(0,-3) : fmt(x)}</span>`;
   h += heldSpans().map(r=>blockAt(r,"tl-held",`<b>Booked</b> ${short(r)}`)).join("");
   h += mine().filter(r=>r.day===day).map(r=>blockAt(r,"tl-own",`<b>${r.status==="approved" ? "Your open house" : "Your request"}</b> ${short(r)}`)).join("");
   h += `<div class="tl-b tl-sel" id="tlSel" tabindex="0" hidden><span id="tlText"></span>
     <button type="button" class="tl-h" data-edge="from"></button><button type="button" class="tl-h" data-edge="to"></button></div>`;
   tl.innerHTML=h;
-  tl.style.height = (LAST-FIRST)*ROW+"px";
+  tl.style.height = px(LAST)+"px";
   drawSel();
 }
 // Moves the request's block and its labels to match sel; the block itself stays put so a drag keeps going.
@@ -664,7 +695,7 @@ function drawSel(){
     b.hidden=!sel;
     if(sel){
       const n=sel.to-sel.from;
-      b.style.top=(sel.from-FIRST)*ROW+2+"px"; b.style.height=n*ROW-3+"px";
+      b.style.top=px(sel.from)+2+"px"; b.style.height=n/STEP*ROW-3+"px";
       $("tlText").innerHTML=`<b>${short(sel)}</b>${n>1 ? `<span>${hours(n)}</span>` : ""}`;
       b.setAttribute("aria-label",`Your new request, ${range()}. Use the up and down arrow keys to move it.`);
       b.querySelector('[data-edge="from"]').setAttribute("aria-label",`Start time, ${fmt(sel.from)}. Use the up and down arrow keys to change it.`);
@@ -675,7 +706,7 @@ function drawSel(){
   // Before a time is picked, the line under the timeline says where to start. After, the hours are on the Request
   // button, so the line is only read out (it still announces changes made with the arrow keys). How to drag is in
   // the info tip by "Choose a time".
-  $("hint").textContent = !sel ? "Tap the hour you'd like to start." : `${range()} (${hours(n)})`;
+  $("hint").textContent = !sel ? "Tap the time you'd like to start." : `${range()} (${hours(n)})`;
   $("hint").classList.toggle("sr", !!sel);
   update();
 }
@@ -692,35 +723,36 @@ function keepClear(){
     if(over>0) $("sheet").scrollBy({top:over,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
   });
 }
-// A tap on an hour picks it; right after picking one hour, a tap on a later hour stretches the request to it.
+// A tap on a time picks an hour from it, or the half hour when the next one is booked or past closing. Right after
+// that, a tap on a later time stretches the request to it.
 function tapHour(h){
-  if(sel && sel.to-sel.from===1 && h>=sel.to && free(sel.from,h+1)) setSel({from:sel.from,to:h+1});
-  else setSel({from:h,to:h+1});
+  if(sel && sel.to-sel.from<=1 && h>=sel.to && free(sel.from,h+STEP)) setSel({from:sel.from,to:h+STEP});
+  else setSel({from:h,to:h+1<=LAST && free(h,h+1) ? h+1 : h+STEP});
 }
-// Where a drag lands, kept clear of booked hours: an edge stops at the first booked hour in its way; a moved block
-// goes where it's dropped if that's free, or else to the free spot nearest it on the way back.
+// Where a drag lands, in half hours, kept clear of booked times: an edge stops at the first booked half hour in its
+// way; a moved block goes where it's dropped if that's free, or else to the free spot nearest it on the way back.
 function dragTo(kind, y){
   const top=$("slots").getBoundingClientRect().top;
-  const line=FIRST+Math.round((y-top)/ROW), row=Math.min(LAST-1,Math.max(FIRST,FIRST+Math.floor((y-top)/ROW)));
+  const line=FIRST+Math.round((y-top)/ROW)*STEP, row=Math.min(LAST-STEP,Math.max(FIRST,FIRST+Math.floor((y-top)/ROW)*STEP));
   if(kind==="new"){
-    let a=drag.h, b=drag.h+1;
-    while(a>row && !blocked(day,a-1)) a--;
-    while(b<=row && !blocked(day,b)) b++;
+    let a=drag.h, b=drag.h+STEP;
+    while(a>row && !blocked(day,a-STEP)) a-=STEP;
+    while(b<=row && !blocked(day,b)) b+=STEP;
     return {from:a,to:b};
   }
   if(kind==="from"){
     let f=sel.from;
-    if(line<f) while(f>line && f>FIRST && !blocked(day,f-1)) f--; else f=Math.min(line,sel.to-1);
+    if(line<f) while(f>line && f>FIRST && !blocked(day,f-STEP)) f-=STEP; else f=Math.min(line,sel.to-STEP);
     return {from:f,to:sel.to};
   }
   if(kind==="to"){
     let t=sel.to;
-    if(line>t) while(t<line && t<LAST && !blocked(day,t)) t++; else t=Math.max(line,sel.from+1);
+    if(line>t) while(t<line && t<LAST && !blocked(day,t)) t+=STEP; else t=Math.max(line,sel.from+STEP);
     return {from:sel.from,to:t};
   }
   const o=drag.orig, n=o.to-o.from; // the block follows the finger, even as the sheet scrolls under it
-  let f=Math.min(LAST-n,Math.max(FIRST,o.from+Math.round((y-top-drag.y)/ROW)));
-  while(f!==o.from && !free(f,f+n)) f += f<o.from ? 1 : -1;
+  let f=Math.min(LAST-n,Math.max(FIRST,o.from+Math.round((y-top-drag.y)/ROW)*STEP));
+  while(f!==o.from && !free(f,f+n)) f += f<o.from ? STEP : -STEP;
   return {from:f,to:f+n};
 }
 let drag=null, skipClick=false; // drag = {kind: "new"|"move"|"from"|"to", h, y (from the timeline's top), orig, moved, lastY}
@@ -733,14 +765,14 @@ tl.addEventListener("pointerdown",e=>{
     e.preventDefault(); tl.setPointerCapture(e.pointerId);
     $("tlSel").classList.add("dragging"); requestAnimationFrame(edgeScroll);
   } else if(hr && !hr.disabled && e.pointerType==="mouse"){
-    drag={kind:"new", h:+hr.dataset.h, moved:false, lastY:e.clientY}; // becomes a drag once it leaves this hour
+    drag={kind:"new", h:+hr.dataset.h, moved:false, lastY:e.clientY}; // becomes a drag once it leaves this half hour
   }
 });
 tl.addEventListener("pointermove",e=>{
   if(!drag) return;
   drag.lastY=e.clientY;
   if(!drag.moved){
-    if(FIRST+Math.floor((e.clientY-tl.getBoundingClientRect().top)/ROW)===drag.h) return;
+    if(FIRST+Math.floor((e.clientY-tl.getBoundingClientRect().top)/ROW)*STEP===drag.h) return;
     drag.moved=true; tl.setPointerCapture(e.pointerId); requestAnimationFrame(edgeScroll);
   }
   setSel(dragTo(drag.kind,e.clientY));
@@ -757,7 +789,7 @@ tl.addEventListener("click",e=>{
   const hr=e.target.closest(".tl-hr");
   if(hr && !hr.disabled && !skipClick) tapHour(+hr.dataset.h);
 });
-// While dragging near the top or bottom of what's on screen, the sheet scrolls so the far hours come into reach.
+// While dragging near the top or bottom of what's on screen, the sheet scrolls so the far times come into reach.
 function edgeScroll(){
   if(!drag || !drag.moved) return;
   const sh=$("sheet"), r=tl.getBoundingClientRect(), top=sh.getBoundingClientRect().top, bottom=$("send").hidden ? sh.getBoundingClientRect().bottom : $("send").getBoundingClientRect().top;
@@ -768,7 +800,7 @@ function edgeScroll(){
 tl.addEventListener("keydown",e=>{
   if(!sel || (e.key!=="ArrowUp" && e.key!=="ArrowDown") || !e.target.closest(".tl-sel")) return;
   e.preventDefault();
-  const d=e.key==="ArrowUp" ? -1 : 1, edge=e.target.closest(".tl-h")?.dataset.edge;
+  const d=e.key==="ArrowUp" ? -STEP : STEP, edge=e.target.closest(".tl-h")?.dataset.edge;
   const next = edge==="from" ? {from:sel.from+d,to:sel.to} : edge==="to" ? {from:sel.from,to:sel.to+d} : {from:sel.from+d,to:sel.to+d};
   if(next.from>=FIRST && next.to<=LAST && next.from<next.to && free(next.from,next.to)) setSel(next);
 });
@@ -796,7 +828,7 @@ $("mapBtn").onclick=()=>{
 function showForm(){
   // A home offered on just one day skips straight to choosing a time.
   const offered = daysFor(cur);
-  day = offered.length === 1 ? offered[0] : null; sel=null; $("notes").value="";
+  day = offered.length === 1 ? offered[0] : null; sel=null; $("notes").value=""; setCo(null);
   $("formErr").hidden = true;
   $("form").style.display=""; $("status").classList.remove("on");
   renderDays(); renderSlots();
@@ -805,7 +837,7 @@ function showStatus(){
   $("form").style.display="none"; $("status").classList.add("on");
   const list = mine();
   const tag = r => r.cancelRequested ? ["","Cancellation requested"] : r.status==="approved" ? ["ok","Approved"] : ["","Waiting for approval"];
-  $("mine").innerHTML = list.map(r=>{ const [c,t]=tag(r); return `<li><span>${DAYS[r.day].label}, ${DAYS[r.day].date}, ${range(r)}</span><span class="right"><span class="tag ${c}">${t}</span>${r.cancelRequested ? "" : `<button class="cancel" data-id="${esc(r.id)}" aria-label="Request cancellation of ${DAYS[r.day].label} ${range(r)}">Request cancellation</button>`}</span></li>`; }).join("");
+  $("mine").innerHTML = list.map(r=>{ const [c,t]=tag(r); return `<li><span>${DAYS[r.day].label}, ${DAYS[r.day].date}, ${range(r)}${r.secondary ? `<br><small>With ${esc(r.secondary)}, secondary agent</small>` : ""}</span><span class="right"><span class="tag ${c}">${t}</span>${r.cancelRequested ? "" : `<button class="cancel" data-id="${esc(r.id)}" aria-label="Request cancellation of ${DAYS[r.day].label} ${range(r)}">Request cancellation</button>`}</span></li>`; }).join("");
   $("mineErr").hidden = true;
   $("mine").querySelectorAll(".cancel").forEach(b => b.onclick = () => cancelMine(b));
   $("track").innerHTML = trackHTML(list[list.length-1]);
@@ -824,12 +856,48 @@ function trackHTML(r){
     <li class="done"><b>Latest request sent</b><span>${DAYS[r.day].label}, ${DAYS[r.day].date}, ${range(r)}</span></li>
     <li class="done"><b>George &amp; Noonan team notified</b><span>Anyone on the team can approve it</span></li>
     <li class="${a}"><b>${ok?"Approved by the George &amp; Noonan team":"Waiting for approval"}</b><span>Unanswered requests close ${esc(window.CLOSES||"Friday at 5:00 PM")}</span></li>
-    <li class="${a}"><b>Confirmation email</b><span>Access details and a calendar invite</span></li>`;
+    <li class="${a}"><b>Confirmation email</b><span>Access details and a calendar invite${r.secondary ? `, for you and ${esc(r.secondary)}` : ""}</span></li>`;
 }
+// ---- the secondary agent (optional) ----
+// Any agent on the list (/api/agents: agents who have requested or signed the agreement, and the agent roster) can
+// be added. They're emailed the confirmation, the reminder and the calendar invite; the feedback stays with the agent
+// who asked. The list loads the first time it's opened.
+let co=null, agentList=null;
+function setCo(a){
+  co=a;
+  $("coChosen").hidden=!a; $("coAdd").hidden=!!a; $("coNote").hidden=!a;
+  if(a){ $("coPick").hidden=true; $("coAdd").setAttribute("aria-expanded","false");
+    $("coChosen").innerHTML=`<span><b>${esc(a.name)}</b><small>Secondary agent</small></span><button type="button" id="coRemove" aria-label="Remove ${esc(a.name)} as secondary agent">Remove</button>`;
+    $("coRemove").onclick=()=>{ setCo(null); $("coAdd").focus(); };
+  } else { $("coPick").hidden=true; $("coAdd").setAttribute("aria-expanded","false"); $("coSearch").value=""; $("coList").innerHTML=""; }
+}
+function paintCo(){
+  const q=$("coSearch").value.trim().toLowerCase();
+  if(!agentList){ $("coList").innerHTML='<li class="co-none">Loading the agents…</li>'; return; }
+  if(!q){ $("coList").innerHTML=""; return; }
+  const words=q.split(/\s+/), hits=agentList.filter(a=>words.every(w=>a.name.toLowerCase().split(/\s+/).some(n=>n.startsWith(w)) || a.email.startsWith(w))).slice(0,6);
+  $("coList").innerHTML = hits.length ? hits.map(a=>`<li><button type="button" data-email="${esc(a.email)}"><b>${esc(a.name)}</b><small>${esc(a.email)}</small></button></li>`).join("")
+    : '<li class="co-none">No agent by that name. Ask the George &amp; Noonan team to add them for you.</li>';
+}
+$("coAdd").onclick=async ()=>{
+  $("coPick").hidden=false; $("coAdd").setAttribute("aria-expanded","true"); $("coSearch").focus();
+  if(!agentList){
+    paintCo();
+    const r=await fetch("/api/agents").catch(()=>null), d=r && r.ok ? await r.json().catch(()=>null) : null;
+    agentList = d ? d.agents : null;
+    if(!agentList){ $("coList").innerHTML='<li class="co-none">Could not load the agents. Close this and try again.</li>'; return; }
+  }
+  paintCo();
+};
+$("coSearch").oninput=paintCo;
+// Escape clears the search, then closes it; it doesn't close the sheet.
+$("coSearch").onkeydown=e=>{ if(e.key!=="Escape") return; e.stopPropagation(); if($("coSearch").value===""){ setCo(null); $("coAdd").focus(); } };
+$("coList").onclick=e=>{ const b=e.target.closest("button[data-email]"); if(b) setCo(agentList.find(a=>a.email===b.dataset.email)); };
+
 $("submit").onclick=async ()=>{
   const btn=$("submit"), err=$("formErr"); btn.disabled=true; err.hidden=true;
   const r = await fetch("/api/requests",{method:"POST",headers:{"content-type":"application/json"},
-    body:JSON.stringify({mls:cur.mls,day,from:sel.from,to:sel.to,notes:$("notes").value})}).catch(()=>null);
+    body:JSON.stringify({mls:cur.mls,day,from:sel.from,to:sel.to,notes:$("notes").value,secondary:co ? {email:co.email} : null})}).catch(()=>null);
   const d = r ? await r.json().catch(()=>({})) : {};
   if(!r || (!r.ok && r.status!==502)){ err.textContent = d.message || "Could not send the request. Try again."; err.hidden=false; update(); return; }
   const idx = homes.indexOf(cur);

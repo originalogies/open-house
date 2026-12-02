@@ -28,6 +28,7 @@ export default async (req) => {
       addr: l.addr, city: l.city, img: l.img || photos.get(homeKey(l)) || null,
       day: d.label, date: d.date, time: fmtRange(r.from, r.to),
       agent: { name: r.agent.name, email: r.agent.email }, phone: r.phone, notes: r.notes,
+      secondary: r.secondary ? { name: r.secondary.name, email: r.secondary.email } : null, // the secondary agent (requests.mjs)
       createdAt: r.createdAt, decidedAt: r.decidedAt || null, decidedBy: r.decidedByName || null,
       cancelledBy: r.cancelledByName || null, imported: !!r.imported, // from the G&N calendar, not requested here
       approving: !!r.approving, // waiting for the AI agent to put it on the MLS before it's approved

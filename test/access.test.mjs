@@ -41,7 +41,7 @@ test("open requests count only open houses that haven't happened yet", () => {
   ];
   assert.deepEqual(openRequestsOf(all, me, "2026-10-23").map((x) => x.iso), ["2026-10-23", "2026-10-25"]); // today still counts
 });
-import { fmtArrival, fmtRange, addDays, chicagoToUtc, fmtReceived } from "../netlify/lib/time.mjs";
+import { fmtArrival, fmtRange, addDays, chicagoToUtc, fmtReceived, fmtHour, fmt24, onStep, chicagoNow } from "../netlify/lib/time.mjs";
 
 test("overlap rules", () => {
   const a = { mls: "1", iso: "2026-10-10", from: 10, to: 12 };
@@ -49,6 +49,9 @@ test("overlap rules", () => {
   assert.ok(!overlaps(a, { mls: "1", iso: "2026-10-10", from: 12, to: 14 }));   // back to back is fine
   assert.ok(!overlaps(a, { mls: "1", iso: "2026-10-11", from: 10, to: 12 }));
   assert.ok(!overlaps(a, { mls: "2", iso: "2026-10-10", from: 10, to: 12 }));
+  // Half hours: 10:00 to 12:00 and 11:30 to 1:00 overlap; 12:00 to 12:30 starts right as it ends.
+  assert.ok(overlaps(a, { mls: "1", iso: "2026-10-10", from: 11.5, to: 13 }));
+  assert.ok(!overlaps(a, { mls: "1", iso: "2026-10-10", from: 12, to: 12.5 }));
 });
 
 test("time helpers", () => {
@@ -59,6 +62,16 @@ test("time helpers", () => {
   assert.equal(chicagoToUtc("2026-10-10", 10).toISOString(), "2026-10-10T15:00:00.000Z"); // CDT
   assert.equal(chicagoToUtc("2026-11-07", 10).toISOString(), "2026-11-07T16:00:00.000Z"); // CST
   assert.match(fmtReceived(Date.UTC(2026, 9, 3, 19, 15)), /^Oct 3, 2026 at 2:15 PM CT$/);
+  // Open houses go in half hours: 13.5 is 1:30 PM.
+  assert.equal(fmtRange(13.5, 15), "1:30 PM to 3:00 PM");
+  assert.equal(fmtHour(11.5), "11:30 AM");
+  assert.equal(fmtHour(12.5), "12:30 PM");
+  assert.equal(fmtArrival(13.5), "1:00 PM");
+  assert.deepEqual([fmt24(9), fmt24(13.5)], ["09:00", "13:30"]);
+  assert.equal(chicagoToUtc("2026-10-10", 13.5).toISOString(), "2026-10-10T18:30:00.000Z"); // CDT
+  assert.equal(chicagoToUtc("2026-11-07", 9.5).toISOString(), "2026-11-07T15:30:00.000Z");  // CST
+  assert.deepEqual([onStep(13), onStep(13.5), onStep(13.25), onStep(NaN), onStep(Number("x"))], [true, true, false, false, false]);
+  assert.deepEqual(chicagoNow(new Date("2026-10-10T18:45:00Z")), { date: "2026-10-10", hour: 13, minute: 45, at: 13.75 });
 });
 
 import { getWeek, openDays, dayKeyOf, weekSatOf, DAY_KEYS } from "../netlify/lib/week.mjs";
@@ -80,6 +93,7 @@ test("the week runs Monday to Sunday, and agents can request the days still ahea
   assert.equal(w.days.wed.label, "Wednesday");
   assert.equal(w.label, "Oct 5 to Oct 11");
   assert.deepEqual(openDays(w, new Date("2026-10-07T15:00:00Z")), ["wed", "thu", "fri", "sat", "sun"]); // today still has hours
+  assert.deepEqual(openDays(w, new Date("2026-10-07T23:10:00Z")), ["wed", "thu", "fri", "sat", "sun"]); // 6:10 PM: 6:30 to 7:00 can still start
   assert.deepEqual(openDays(w, new Date("2026-10-07T23:30:00Z")), ["thu", "fri", "sat", "sun"]);      // 6:30 PM: today's done
   assert.deepEqual(["2026-10-05", "2026-10-07", "2026-10-10", "2026-10-11"].map(dayKeyOf), ["mon", "wed", "sat", "sun"]);
   assert.deepEqual(["2026-10-05", "2026-10-10", "2026-10-11"].map(weekSatOf), ["2026-10-10", "2026-10-10", "2026-10-10"]);
@@ -103,7 +117,7 @@ test("Repliers listing mapping", () => {
     { startTime: "2026-10-11T18:00:00.000-00:00", endTime: "2026-10-11T20:00:00.000-00:00", status: "Deleted" },
     { startTime: "2026-10-03T15:00:00.000-00:00", endTime: "2026-10-03T17:00:00.000-00:00", status: "Active" },
   ] }, w);
-  assert.deepEqual(oh, [{ day: "sat", from: 10, to: 13 }]);
+  assert.deepEqual(oh, [{ day: "sat", from: 10, to: 12.5 }]); // 10:00 AM to 12:30 PM, in half hours
 });
 
 import { cutoffInfo, normalizeCutoff } from "../netlify/lib/week.mjs";

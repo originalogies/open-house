@@ -103,6 +103,10 @@ test("webhook payload", () => {
   const pc = buildPayload(c, needsDispatch(c, NOW, "live"), "job_2");
   assert.deepEqual([pc.action, pc.remove_method, pc.start, pc.original_start], ["cancel", "cancel", "13:00", "13:00"]);
   assert.equal(pc.callback_url, "https://open-house.synergyrealtors.com/api/mls/callback");      // no site recorded: production
+  // Half hours: moved to 1:30 to 3:30 PM.
+  const h = { ...onMls(req()), from: 13.5, to: 15.5 };
+  const ph = buildPayload(h, needsDispatch(h, NOW, "live"), "job_3");
+  assert.deepEqual([ph.start, ph.end, ph.start_time, ph.end_time, ph.original_start], ["13:30", "15:30", "1:30 PM", "3:30 PM", "13:00"]);
   const local = req({ site: "http://localhost:8888" });
   assert.equal(buildPayload(local, needsDispatch(local, NOW, "live"), "job_3").callback_url, "http://localhost:8888/api/mls/callback");
 });
@@ -184,6 +188,10 @@ test("team change rules", () => {
   assert.match(checkChange(r, { iso: "2026-10-25", from: 14, to: 16 }, [r, other], NOW), /Another approved/);
   assert.match(checkChange(req({ status: "pending" }), { iso: "2026-10-25", from: 14, to: 16 }, [], NOW), /Only approved/);
   assert.match(checkChange(r, { iso: "2026-10-25", from: 14, to: 16 }, [r], Date.parse("2026-10-24T18:30:00Z")), /already started/);
+  // Half hours are fine; anything else between them isn't.
+  assert.equal(checkChange(r, { iso: "2026-10-25", from: 13.5, to: 16.5 }, [r], NOW), null);
+  assert.match(checkChange(r, { iso: "2026-10-25", from: 13.25, to: 16 }, [r], NOW), /on the hour or half hour/);
+  assert.match(checkChange(r, { iso: "2026-10-25", from: 14.5, to: 16 }, [r, req({ id: "c".repeat(32), iso: "2026-10-25", from: 12, to: 15 })], NOW), /Another approved/);
 });
 
 const agent = { email: "agent@synergyrealtors.com", name: "Pat Agent", team: false }, stranger = { email: "x@synergyrealtors.com", team: false }, team = { email: "t@georgeandnoonan.com", team: true };

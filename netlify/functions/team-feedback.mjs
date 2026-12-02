@@ -15,15 +15,15 @@ import { logEvent } from "../lib/mls.mjs";
 // ?active=1 also says which homes are on the market now (active: true) for the tab's Active / Past filter;
 // statusKnown is false when Repliers can't be reached and that can't be told.
 // POST /api/team/feedback { id, action: "remind" } -> emails the agent who hosted that open house a reminder
-// to send feedback, with the link (the same email as the hourly job's reminder). It counts as the hourly job's
+// to send feedback, with the link (the same email as the reminders job's reminder). It counts as the reminders job's
 // ask and reminder, so the job doesn't email them again about it.
 // POST /api/team/feedback { id, action: "text" } -> texts the agent the same reminder through Quo (texts.mjs), when texts
-// are on and the agent roster has their number. Like the email, it counts as the hourly job's ask and reminder. The GET
+// are on and the agent roster has their number. Like the email, it counts as the reminders job's ask and reminder. The GET
 // gives each open house still waiting for feedback the agent's number (phone) when it can be texted, and textFrom.
 // POST /api/team/feedback { id, action: "feedback", visitors, interest, price, liked, disliked, forSeller, teamNotes, brokerFlag }
 // -> the team enters the feedback themselves (what the agent told them), with the same questions and rules as the
 // agent's form. It's saved as the open house's feedback with enteredBy, so the agent's link then shows it and the
-// hourly job stops asking. Nobody is emailed.
+// reminders job stops asking. Nobody is emailed.
 // POST { id, action: "photo", data } / { id, action: "unphoto", photo } -> add or remove a photo on that form first.
 export default async (req) => {
   const user = await currentUser(req);

@@ -6,11 +6,11 @@ import { chicagoNow, addDays } from "../lib/time.mjs";
 import { getCutoff } from "../lib/settings.mjs";
 import { cutoffInfo, weekSatOf } from "../lib/week.mjs";
 
-// Runs hourly, on the hour. Sends reminders at 9 AM Central for open houses happening tomorrow, expires
+// Runs every 30 minutes, on the hour and half hour, when open houses end. Sends reminders at 9 AM Central for open houses happening tomorrow, expires
 // requests nobody answered before the Friday cutoff, and asks agents for feedback after they host. Each of those
 // emails to the agent is followed by a text when texts are on (texts.mjs); a text that fails doesn't resend the email.
 export default async () => {
-  const { date, hour } = chicagoNow();
+  const { date, hour, minute } = chicagoNow();
   const all = await listRequests();
 
   // Pending requests expire once the (current) cutoff for their week (Monday to Sunday) has passed. One the team is approving with
@@ -31,7 +31,7 @@ export default async () => {
     await textAgent(r, step === "ask" ? "feedbackAsk" : "feedbackRemind");
   }
 
-  if (hour !== 9) return;
+  if (hour !== 9 || minute >= 30) return; // once, on the 9:00 run
   const tomorrow = addDays(date, 1);
   for (const r of all.filter((x) => x.status === "approved" && !x.reminderSent && x.iso === tomorrow)) {
     try { await sendReminder(r); r.reminderSent = true; await saveRequest(r); }
@@ -39,4 +39,4 @@ export default async () => {
     await textAgent(r, "reminder");
   }
 };
-export const config = { schedule: "0 * * * *" };
+export const config = { schedule: "0,30 * * * *" };

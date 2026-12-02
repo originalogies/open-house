@@ -97,7 +97,8 @@ export function normalize(l) {
 // Photos agents can click through on a home's details: the cover and the next four.
 export const GALLERY = 5;
 
-// Open houses already on the MLS for one listing, as whole-hour blocks in Central time: [{ iso, from, to }].
+// Open houses already on the MLS for one listing, as half-hour blocks in Central time: [{ iso, from, to }], where 13.5 is
+// 1:30 PM. A time between half hours widens the block to the half hours around it.
 // Entries look like { date, startTime: "2026-05-23T18:00:00.000-00:00" (UTC), endTime, type, status }.
 // Deleted and cancelled entries are ignored.
 export function openHouseEntries(raw) {
@@ -106,8 +107,8 @@ export function openHouseEntries(raw) {
     if (/deleted|cancel/i.test(String(o.status || ""))) continue;
     const start = new Date(o.startTime), end = new Date(o.endTime);
     if (Number.isNaN(+start) || Number.isNaN(+end) || end <= start) continue;
-    const { date, hour } = chicagoNow(start);
-    out.push({ iso: date, from: hour, to: hour + Math.ceil((end - start) / 3600000) });
+    const { date, at } = chicagoNow(start);
+    out.push({ iso: date, from: Math.floor(at * 2) / 2, to: Math.ceil((at + (end - start) / 3600000) * 2) / 2 });
   }
   return out;
 }

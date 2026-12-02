@@ -1,6 +1,6 @@
 import { overlaps, holdsSlot } from "./requests.mjs";
 import { FIRST_HOUR, LAST_HOUR, dayKeyOf, DAY_NAMES } from "./week.mjs";
-import { chicagoToUtc } from "./time.mjs";
+import { chicagoToUtc, fmtHour, onStep } from "./time.mjs";
 
 // Rules for changing or cancelling a request after it was made. Changes and cancellations are
 // not limited by the weekly request cutoff; they stay open until the open house starts.
@@ -8,7 +8,7 @@ import { chicagoToUtc } from "./time.mjs";
 export { dayKeyOf }; // any day of the week can have an open house (week.mjs)
 const startMs = (r) => chicagoToUtc(r.iso, r.from).getTime();
 
-const fmtH = (h) => `${h % 12 || 12}:00 ${h >= 12 ? "PM" : "AM"}`;
+const fmtH = fmtHour;
 const sameBlock = (a, b) => !!a && !!b && a.iso === b.iso && a.from === b.from && a.to === b.to;
 
 // Team changes the date or hours of an approved open house. Returns an error message or null.
@@ -19,7 +19,7 @@ export function checkChange(r, next, all, now = Date.now(), external = []) {
   if (now >= startMs(r)) return "This open house has already started.";
   const { iso, from, to } = next;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso)) || Number.isNaN(Date.parse(`${iso}T12:00:00Z`))) return "Pick a valid date.";
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < FIRST_HOUR || to > LAST_HOUR || from >= to) return "Pick hours between 9:00 AM and 7:00 PM.";
+  if (!onStep(from) || !onStep(to) || from < FIRST_HOUR || to > LAST_HOUR || from >= to) return "Pick times between 9:00 AM and 7:00 PM, on the hour or half hour.";
   if (now >= chicagoToUtc(iso, from).getTime()) return "That time has already passed.";
   if (iso === r.iso && from === r.from && to === r.to) return "That's the same time it already has.";
   const moved = { ...r, iso, from, to };
@@ -39,7 +39,7 @@ export function checkTeamAdd(next, all, { agentEmail = "", days = ["sat", "sun"]
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso)) || Number.isNaN(Date.parse(`${iso}T12:00:00Z`))) return "Pick a valid date.";
   const day = dayKeyOf(iso);
   if (!days.includes(day)) return `The seller doesn't offer ${DAY_NAMES[day]}s for this home.`;
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < FIRST_HOUR || to > LAST_HOUR || from >= to) return "Pick hours between 9:00 AM and 7:00 PM.";
+  if (!onStep(from) || !onStep(to) || from < FIRST_HOUR || to > LAST_HOUR || from >= to) return "Pick times between 9:00 AM and 7:00 PM, on the hour or half hour.";
   if (now >= chicagoToUtc(iso, from).getTime()) return "That time has already passed.";
   if (all.some((x) => holdsSlot(x) && overlaps(x, next))) return "Another open house already holds those hours.";
   const email = String(agentEmail).toLowerCase();

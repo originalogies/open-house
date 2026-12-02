@@ -27,6 +27,7 @@ export default async (req) => {
       id: r.id, status: r.status, address: `${l.addr}, ${l.city}, TX ${l.zip}`, mls: r.mls,
       when: `${d.label}, ${d.date}, ${fmtRange(r.from, r.to)}`, iso: r.iso, from: r.from, to: r.to, firstHour: FIRST_HOUR, lastHour: LAST_HOUR,
       agent: `${r.agent.name} (${r.agent.email})`, agentName: r.agent.name, phone: r.phone, notes: r.notes, decidedBy: r.decidedByName || null,
+      secondary: r.secondary ? `${r.secondary.name} (${r.secondary.email})` : null, // the secondary agent (requests.mjs)
       cancelledBy: r.cancelledByName || null, addedBy: r.addedBy?.name || null, mode: mode(), onMls: isMlsNumber(r.mls),
       agentReady: agentReady(), method: r.mlsMethod || null, byHand: byHand(r),
       approving: r.approving ? { at: r.approving.at, byName: r.approving.byName } : null, emailFailed: !!r.confirmEmailFailed, noEmails: r.sendEmails === false,

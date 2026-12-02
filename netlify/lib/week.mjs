@@ -1,4 +1,4 @@
-import { chicagoNow, addDays, chicagoToUtc } from "./time.mjs";
+import { chicagoNow, addDays, chicagoToUtc, STEP } from "./time.mjs";
 
 const dow = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay(); // 0 = Sunday, 6 = Saturday
 const fmt = (iso, o) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...o }).format(new Date(`${iso}T12:00:00Z`));
@@ -41,8 +41,8 @@ export function cutoffInfo(satIso, cutoff = DEFAULT_CUTOFF) {
   return { ms: chicagoToUtc(iso, h).getTime() + m * 60000, label: `${label(iso)}, ${short(iso)} at ${timeLabel(cutoff.time)}` };
 }
 
-// A day an open house can still start on: a later day, or today while an hour can still start (Central time).
-const stillOpen = (iso, { date, hour }) => iso > date || (iso === date && hour + 1 < LAST_HOUR);
+// A day an open house can still start on: a later day, or today while a half hour can still start (Central time).
+const stillOpen = (iso, { date, at }) => iso > date || (iso === date && at < LAST_HOUR - STEP);
 
 // The days the team can add a request for: from today to the end of the week `weeks` weeks out (this week and the
 // next three), every day of the week; the form offers the ones the home's seller allows. The weekly cutoff doesn't
@@ -70,6 +70,7 @@ export function getWeek(now = new Date(), cutoff = DEFAULT_CUTOFF) {
     closesLabel: c.label,
     firstHour: FIRST_HOUR,
     lastHour: LAST_HOUR,
+    step: STEP, // times go in half hours
   };
 }
 

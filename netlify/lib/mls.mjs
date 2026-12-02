@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import { SITE } from "./email.mjs";
-import { chicagoToUtc, fmtHour } from "./time.mjs";
+import { chicagoToUtc, fmtHour, fmt24 } from "./time.mjs";
 import { isMlsNumber } from "./homes.mjs";
 
 // ---- MLS sync: "desired state" model ---------------------------------------
@@ -45,7 +45,7 @@ export function nextAction(r) {
   return "update";
 }
 
-const hh = (h) => `${String(h).padStart(2, "0")}:00`;
+const hh = fmt24; // "13:00", "13:30"
 const ended = (e, now) => !!e && now >= chicagoToUtc(e.iso, e.to).getTime();
 
 // Should the sync job send something for this request right now?
@@ -71,7 +71,7 @@ export function needsDispatch(r, now = Date.now(), runMode = mode()) {
 
 // One job for the bot (postWebhook sends it as { items: [job] }). Documented in docs/MLS_AUTOMATION.md.
 // `d` is what needsDispatch returned: { action, from (MLS now), to (MLS wanted) }.
-// Times go both as 24-hour "13:00" (start/end) and as the "1:00 PM" Grokbot reads (start_time/end_time).
+// Times go both as 24-hour "13:00" or "13:30" (start/end) and as the "1:00 PM" or "1:30 PM" Grokbot reads (start_time/end_time).
 // The bot calls back the site the request was made on, so a local copy gets its own callbacks;
 // MLS_CALLBACK_URL overrides that (e.g. a tunnel to a local copy, since a remote bot can't reach localhost).
 export function buildPayload(r, d, jobId, { dryRun = mode() !== "live", site = r.site || SITE } = {}) {

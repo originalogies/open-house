@@ -163,8 +163,8 @@ async function load() {
     approve.disabled = false; approve.textContent = agent ? "Start" : "Confirm open house";
     hint.hidden = false;
     hint.textContent = agent
-      ? `Start sends it to the AI agent and holds the time. Once the AI agent has it on the MLS, it's approved and ${d.agentName} is emailed the confirmation. You'll see its progress here.`
-      : `Confirming emails ${d.agentName} the confirmation and calendar invite.`;
+      ? `Start sends it to the AI agent and holds the time. Once the AI agent has it on the MLS, it's approved and ${d.agentName}${d.secondary ? " and the secondary agent are" : " is"} emailed the confirmation. You'll see its progress here.`
+      : `Confirming emails ${d.agentName}${d.secondary ? " and the secondary agent" : ""} the confirmation and calendar invite.`;
   }));
   if (preset === "approve") document.querySelector('input[name="how"]')?.focus();
   const act = async (action) => {
@@ -183,7 +183,7 @@ async function load() {
 }
 
 const detailsOf = (d) => `<dl><dt>Property</dt><dd>${esc(d.address)} (${d.mls ? `MLS# ${esc(d.mls)}` : "MLS# not found"})</dd><dt>When</dt><dd>${esc(d.when)}</dd>
-    <dt>Agent</dt><dd>${esc(d.agent)}${d.phone ? "<br>" + esc(d.phone) : ""}</dd>${d.addedBy ? `<dt>Added by</dt><dd>${esc(d.addedBy)} (George &amp; Noonan team)</dd>` : ""}${d.noEmails ? `<dt>Emails</dt><dd>Off: no confirmation emails are sent</dd>` : ""}${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ""}</dl>`;
+    <dt>Agent</dt><dd>${esc(d.agent)}${d.phone ? "<br>" + esc(d.phone) : ""}</dd>${d.secondary ? `<dt>Secondary agent</dt><dd>${esc(d.secondary)}</dd>` : ""}${d.addedBy ? `<dt>Added by</dt><dd>${esc(d.addedBy)} (George &amp; Noonan team)</dd>` : ""}${d.noEmails ? `<dt>Emails</dt><dd>Off: no confirmation emails are sent</dd>` : ""}${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ""}</dl>`;
 let presetUsed = false;
 
 // Decline, with an optional reason that goes to the agent in the decline email.
@@ -310,7 +310,8 @@ async function approveByHand(d) {
   $("next").querySelectorAll("button").forEach((b) => (b.disabled = false));
 }
 
-const fmtH = (h) => `${h % 12 || 12}:00 ${h >= 12 ? "PM" : "AM"}`;
+// Times are hours of the day in half-hour steps: 13.5 is 1:30 PM.
+const fmtH = (h) => { const w = Math.floor(h), m = Math.round((h - w) * 60); return `${w % 12 || 12}:${String(m).padStart(2, "0")} ${w >= 12 ? "PM" : "AM"}`; };
 const STATE = {
   manual: ["", "Entered by hand"], idle: ["", "Waiting to send to the AI agent"], booking: ["", "AI agent is working on it"],
   synced: ["ok", "On the MLS ✓"], dry_run_ok: ["ok", "Dry run passed (not submitted)"], failed: ["bad", "MLS update failed"], needs_login: ["bad", "MLS sign-in needed"],
@@ -342,7 +343,7 @@ function cancelBox(d) {
   return `<div class="box ask"><h2>Cancellation requested</h2>
     <p style="margin:0">${esc(c.byName || "The agent")} asked on ${esc(fmtAt(new Date(c.at).toISOString()))} to cancel this ${what}.</p>
     ${c.reason ? `<p class="muted"><b>Reason:</b> ${esc(c.reason)}</p>` : ""}
-    <p class="muted">Approving emails the agent and the team${d.status === "approved" && !d.byHand ? ", and the AI agent marks it Canceled on the listing" : ""}. Keeping it emails the agent that it's still on.</p>
+    <p class="muted">Approving emails the agent${d.secondary ? ", the secondary agent" : ""} and the team${d.status === "approved" && !d.byHand ? ", and the AI agent marks it Canceled on the listing" : ""}. Keeping it emails the agent that it's still on.</p>
     <div class="row"><button class="go" id="approveCancel">Approve cancellation</button><button class="no" id="keep">Keep the ${what}</button></div></div>`;
 }
 function bindCancelBox() {
@@ -376,7 +377,8 @@ function manage(d, details) {
   if (!live && s.state === "synced") label = "Cancelled on the MLS ✓"; // "synced" means the MLS matches, which for a cancellation means it's gone
   if (!live && s.state === "manual") label = "Remove by hand";
   const canRetry = ["failed", "needs_login", "dry_run_ok"].includes(s.state);
-  const hours = (sel) => Array.from({ length: d.lastHour - d.firstHour + 1 }, (_, i) => d.firstHour + i)
+  // Start and end, every half hour the open hours allow.
+  const hours = (sel, first, last) => Array.from({ length: (last - first) * 2 + 1 }, (_, i) => first + i / 2)
     .map((h) => `<option value="${h}" ${h === sel ? "selected" : ""}>${fmtH(h)}</option>`).join("");
   el(`<h1>${live ? "Approved open house" : "Cancelled open house"}</h1>${details}
     ${live && d.cancelRequest ? cancelBox(d) : ""}
@@ -388,13 +390,13 @@ function manage(d, details) {
       ${canRetry ? '<div class="row" style="margin-top:10px"><button class="no" id="retry">Retry MLS job</button></div>' : ""}</div>
     ${live ? `<h2>Change the time</h2>
     <div class="box"><div class="grid">
-      <label>Date (Sat or Sun)<input type="date" id="cDate" value="${esc(d.iso)}"></label>
-      <label>Start<select id="cFrom">${hours(d.from)}</select></label>
-      <label>End<select id="cTo">${hours(d.to)}</select></label></div>
+      <label>Date<input type="date" id="cDate" value="${esc(d.iso)}"></label>
+      <label>Start<select id="cFrom">${hours(d.from, d.firstHour, d.lastHour - 0.5)}</select></label>
+      <label>End<select id="cTo">${hours(d.to, d.firstHour + 0.5, d.lastHour)}</select></label></div>
       <div class="row" style="margin-top:12px"><button class="go" id="change">Save new time</button></div>
-      <p class="muted">The agent gets an updated calendar invite${d.byHand ? "" : " and the AI agent updates the listing"}.</p></div>
+      <p class="muted">${d.secondary ? "The agent and the secondary agent get" : "The agent gets"} an updated calendar invite${d.byHand ? "" : " and the AI agent updates the listing"}.</p></div>
     <h2>Cancel</h2>
-    <div class="box"><p class="muted" style="margin-top:0">Emails the agent and the team${d.byHand ? "" : ", and the AI agent marks it Canceled on the listing"}.</p>
+    <div class="box"><p class="muted" style="margin-top:0">Emails the agent${d.secondary ? ", the secondary agent" : ""} and the team${d.byHand ? "" : ", and the AI agent marks it Canceled on the listing"}.</p>
       <div class="row"><button class="no" id="cancel">Cancel this open house</button></div></div>` : ""}
     <p id="msg" role="status"></p>
     ${feedbackSection(d)}

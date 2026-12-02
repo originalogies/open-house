@@ -10,8 +10,12 @@
   const fmtDate = (ms) => ms ? new Date(ms).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const STATUS = { pending: "Waiting", approved: "Approved", completed: "Completed", declined: "Declined", expired: "Expired", cancelled: "Cancelled" };
   // An approved open house that has ended shows as Completed (its stored status stays "approved").
-  const chicagoHour = () => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", hourCycle: "h23" }).format(new Date()));
-  const ended = (r) => r.iso < todayIso() || (r.iso === todayIso() && chicagoHour() >= r.to);
+  // The time of day in Central time, in hours: 13.5 at 1:30 PM. Open house times are hours in half-hour steps the same way.
+  const chicagoAt = () => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+    return Number(p.hour) + Number(p.minute) / 60;
+  };
+  const ended = (r) => r.iso < todayIso() || (r.iso === todayIso() && chicagoAt() >= r.to);
   const shownStatus = (r) => (r.status === "approved" && ended(r) ? "completed" : r.status);
   // The Requests list shows the MLS only when it needs the team (the request's page has the full MLS status).
   // A request being approved with the AI agent waits until it's on the MLS; a dry run never gets it there.
@@ -38,9 +42,9 @@
   const mlsNo = (r) => (r.mls ? `MLS# ${esc(r.mls)}` : "MLS# not found");
   // "Sat, Oct 24", with the year when it isn't this year (the list goes back to imported history).
   const dayDate = (r) => `${esc(r.day.slice(0, 3))}, ${esc(r.date)}${r.iso.slice(0, 4) !== todayIso().slice(0, 4) ? `, ${esc(r.iso.slice(0, 4))}` : ""}`;
-  // "1–4 PM", or "10 AM–1 PM" when the hours cross noon.
+  // "1–4 PM", "1:30–3 PM", or "10 AM–1 PM" when the hours cross noon.
   const hours = (r) => {
-    const h = (n) => n % 12 || 12, ap = (n) => (n >= 12 ? "PM" : "AM");
+    const h = (n) => `${Math.floor(n) % 12 || 12}${n % 1 ? `:${String(Math.round((n % 1) * 60)).padStart(2, "0")}` : ""}`, ap = (n) => (n >= 12 ? "PM" : "AM");
     return ap(r.from) === ap(r.to) ? `${h(r.from)}–${h(r.to)} ${ap(r.to)}` : `${h(r.from)} ${ap(r.from)}–${h(r.to)} ${ap(r.to)}`;
   };
   const decided = (r) => r.decidedBy ? `${esc(r.decidedBy)}<div class="sub">${esc(fmtDate(r.decidedAt))}</div>`
@@ -151,6 +155,11 @@
   const NAV_OF = { signins: "settings" }; // views without a link of their own mark the section they're opened from
   // Links to one agent's history look like #agent/name@example.com.
   const agentLink = (email, label) => `<a href="#agent/${encodeURIComponent(email)}">${esc(label || email)}</a>`;
+  // Who hosted: the agent, "with" the secondary agent when there was one (r.secondary; requests.mjs). The secondary
+  // agent gets the confirmation emails but not the feedback ask, so feedback counts are the hosting agent's alone.
+  const hostNames = (o) => `${esc(o.agent.name)}${o.secondary ? ` with ${esc(o.secondary.name)}` : ""}`;
+  const hostLinks = (o) => `${agentLink(o.agent.email, o.agent.name)}${o.secondary ? ` with ${agentLink(o.secondary.email, o.secondary.name)}` : ""}`;
+  const isSecondaryOf = (o, email) => !!o.secondary && o.secondary.email.toLowerCase() === email;
 
   function route() {
     document.title = BASE_TITLE; // a report names the page after itself (renderReporting)
@@ -339,7 +348,7 @@
   function listParts(filter = reqFilter) {
     const s = reqSearch.trim().toLowerCase(), bounds = rangeBounds();
     const match = (r) => (filter === "all" || (filter === "pending" ? waits(r) : shownStatus(r) === filter))
-      && (!s || [r.agent.name, r.agent.email, r.addr, r.city, r.mls].join(" ").toLowerCase().includes(s));
+      && (!s || [r.agent.name, r.agent.email, r.secondary?.name, r.secondary?.email, r.addr, r.city, r.mls].join(" ").toLowerCase().includes(s));
     return {
       waiting: requests.filter((r) => waits(r) && match(r)).sort(reqSort === "date" ? byDate : sorter()), // soonest first by default
       rest: filter === "pending" ? [] : requests.filter((r) => !waits(r) && inRange(r, bounds) && match(r)).sort(sorter()),
@@ -384,7 +393,7 @@
     const row = (r, wait) => `<tr class="req${wait ? " wait" : ""}${r.status === "declined" ? " declined" : ""}" data-open="${esc(requestPage(r))}">
         <td class="when" data-l="Open house"><b>${dayDate(r)}</b><div class="sub">${esc(hours(r))}</div></td>
         <td class="home" data-l="Home"><div class="homecell">${thumb(r)}<div><a href="${esc(requestPage(r))}">${esc(place(r))}</a><div class="sub">${mlsNo(r)}</div></div></div></td>
-        <td class="agent" data-l="Agent">${agentLink(r.agent.email, r.agent.name)}</td>
+        <td class="agent" data-l="Agent">${agentLink(r.agent.email, r.agent.name)}${r.secondary ? `<div class="sub">with ${agentLink(r.secondary.email, r.secondary.name)}, secondary</div>` : ""}</td>
         <td class="status" data-l="Status">${statusPill(r)}${r.addedBy ? `<div class="sub">Added by ${esc(r.addedBy)}${r.status === "pending" && r.holds ? " · hours held" : ""}</div>` : ""}${r.cancelRequest ? '<div class="sub">Agent asked to cancel</div>' : ""}${r.cancelledBy ? `<div class="sub">by ${esc(r.cancelledBy)}</div>` : ""}${mlsNote(r)}${!r.feedback && r.feedbackDue ? '<div class="sub">Waiting on feedback</div>' : ""}</td>
         <td class="act" data-l="">${wait ? `<a class="btn small" href="${esc(requestPage(r))}">Review</a>`
           : r.feedback ? `${r.feedback.brokerFlag ? '<b class="flagged" title="Flagged for the broker">⚠</b> ' : ""}<a class="link" href="${esc(requestPage(r))}">View feedback</a>`
@@ -424,7 +433,8 @@
   // time, then Auto-Approve. Approved now, the agent gets the Confirmed email (unless Send Email Confirmations is
   // unticked); left unticked, it waits for a decision.
   // Either way its hours are held as soon as it's added. The time picker works like the agent portal's.
-  const fmtH = (h) => `${h % 12 || 12}:00 ${h >= 12 ? "PM" : "AM"}`;
+  const fmtH = (h) => { const w = Math.floor(h), m = Math.round((h - w) * 60); return `${w % 12 || 12}:${String(m).padStart(2, "0")} ${w >= 12 ? "PM" : "AM"}`; };
+  const span = (n) => (n === 0.5 ? "30 minutes" : `${n} hour${n === 1 ? "" : "s"}`);
   const fmtSpan = (r) => `${fmtH(r.from)} to ${fmtH(r.to)}`;
   const OTHER = "__other";
   const looksLikeEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
@@ -441,7 +451,9 @@
     const res = await api("GET", "/api/team/new-request");
     if (box.hidden) return; // closed while loading
     if (!res.ok) { box.innerHTML = `<div class="card addreq"><p class="ar-err">${esc(res.data.message || "Couldn't load the homes. Try again.")}</p></div>`; return; }
-    const d = res.data, ROW = 44, FIRST = d.firstHour, LAST = d.lastHour;
+    // A row per half hour (STEP), ROW px tall.
+    const d = res.data, STEP = 0.5, ROW = 32, FIRST = d.firstHour, LAST = d.lastHour;
+    const px = (h) => ((h - FIRST) / STEP) * ROW;
     let home = null, day = null, sel = null;
 
     const agentOpt = (a) => `<option value="${esc(a.email)}">${esc(a.name)} · ${esc(a.email)}</option>`;
@@ -458,6 +470,15 @@
           <label class="label">Name<input class="field" id="arName" autocomplete="off" maxlength="80"></label>
           <label class="label">Email<input class="field" id="arEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         </div>
+        <div id="arSecWrap" hidden>
+          <label class="label" for="arSec" style="margin-top:14px">Secondary agent (optional)</label>
+          <select class="field" id="arSec"><option value="">None</option>${d.agents.map(agentOpt).join("")}<option value="${OTHER}">Someone else…</option></select>
+          <div class="pair" id="arSecOther" hidden>
+            <label class="label">Name<input class="field" id="arSecName" autocomplete="off" maxlength="80"></label>
+            <label class="label">Email<input class="field" id="arSecEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          </div>
+          <p class="fine" id="arSecNote" style="margin:6px 0 0" hidden>They get the confirmation, the reminder and the calendar invite too. The feedback stays with the hosting agent.</p>
+        </div>
       </section>
       <section class="step" id="arHomeStep" hidden>
         <label class="label" for="arHome">Home</label>
@@ -471,7 +492,7 @@
       </section>
       <section class="step" id="arTimeStep" hidden>
         <p class="label">Time</p>
-        <p class="fine" style="margin:0">Tap the hour it starts, then a later hour to make it longer. Drag the block or its edges to change it.</p>
+        <p class="fine" style="margin:0">Tap the time it starts (that picks an hour), then a later time to make it longer. Drag the block or its edges to change it in half hours.</p>
         <div class="timeline" id="arSlots"></div>
         <p class="fine" id="arHint" aria-live="polite"></p>
       </section>
@@ -486,7 +507,7 @@
             : "Not available yet: the AI agent isn't connected."}</span></span></label>
         </fieldset>
         <label class="label" for="arNotes">Notes (optional)</label>
-        <textarea class="field" id="arNotes" maxlength="1000" placeholder="Anything the team should know, like a co-host"></textarea>
+        <textarea class="field" id="arNotes" maxlength="1000" placeholder="Anything the team should know"></textarea>
         <p class="ar-err" id="arErr" role="alert" hidden></p>
         <div class="ar-foot"><button class="btn" id="arSubmit" disabled>Add request</button><button class="btn ghost" id="arCancel">Cancel</button></div>
       </section>
@@ -500,6 +521,16 @@
       return name && looksLikeEmail(email) ? { name, email } : null;
     };
     const firstName = () => (agent()?.name || "the agent").split(" ")[0];
+    // The secondary agent: null for none, false while "Someone else" is half filled in or it's the host again.
+    const secondary = () => {
+      const v = $("arSec").value;
+      if (!v) return null;
+      const s = v !== OTHER ? d.agents.find((a) => a.email === v) || null
+        : (() => { const name = $("arSecName").value.trim(), email = $("arSecEmail").value.trim().toLowerCase(); return name && looksLikeEmail(email) ? { name, email } : null; })();
+      return s && s.email !== agent()?.email ? s : false;
+    };
+    // "Pat gets" or "Pat and Sam get": who the confirmation goes to, by first name.
+    const getters = () => { const s = secondary(); return s ? `${esc(firstName())} and ${esc(s.name.split(" ")[0])} get` : `${esc(firstName())} gets`; };
     const method = () => box.querySelector('input[name="arHow"]:checked')?.value || null;
     const onMls = () => !!home && !home.teamAdded;
 
@@ -510,6 +541,7 @@
       const who = !!agent();
       const was = { home: !$("arHomeStep").hidden, day: !$("arDayStep").hidden, time: !$("arTimeStep").hidden, send: !$("arSendStep").hidden };
       $("arHomeStep").hidden = !who;
+      $("arSecWrap").hidden = !who;
       $("arDayStep").hidden = !(who && home);
       $("arTimeStep").hidden = !(who && home && day);
       $("arSendStep").hidden = !(who && home && day && sel);
@@ -524,9 +556,9 @@
     const held = () => requests.filter((r) => r.mls === home.mls && r.iso === day.iso && r.holds);
     // Open houses on the MLS that aren't one of ours: shown, but only an exact match entered by hand may share their hours.
     const onTheMls = () => home.mlsOpenHouses.filter((e) => e.iso === day.iso && !held().some((r) => r.from === e.from && r.to === e.to));
-    const past = (h) => day.iso === d.today.date && h <= d.today.hour;
+    const past = (h) => day.iso === d.today.date && h <= (d.today.at ?? d.today.hour);
     const blocked = (h) => past(h) || held().some((r) => h >= r.from && h < r.to);
-    const free = (a, b) => { for (let x = a; x < b; x++) if (blocked(x)) return false; return true; };
+    const free = (a, b) => { for (let x = a; x < b; x += STEP) if (blocked(x)) return false; return true; };
 
     // The days the home's seller allows, from today to the end of the week three weeks out.
     function paintDays() {
@@ -535,17 +567,17 @@
           <b>${esc(x.label)}, ${esc(x.date)}</b><span>${x.iso === d.today.date ? "Today" : `${fmtH(FIRST)} to ${fmtH(LAST)}`}</span></button>`).join("")
         : '<p class="fine" style="margin:0">This home has no open house days set. Choose its days on Listings.</p>';
     }
-    const blockAt = (r, cls, html) => `<div class="tl-b ${cls}" style="top:${(r.from - FIRST) * ROW + 2}px;height:${(r.to - r.from) * ROW - 3}px">${html}</div>`;
+    const blockAt = (r, cls, html) => `<div class="tl-b ${cls}" style="top:${px(r.from) + 2}px;height:${((r.to - r.from) / STEP) * ROW - 3}px">${html}</div>`;
     function paintSlots() {
       let h = "";
-      for (let x = FIRST; x < LAST; x++) h += `<button type="button" class="tl-hr" data-h="${x}" ${blocked(x) ? "disabled" : ""} aria-label="${fmtH(x)} to ${fmtH(x + 1)}${past(x) ? ", already passed" : blocked(x) ? ", booked" : ""}"></button>`;
-      for (let x = FIRST; x <= LAST; x++) h += `<span class="tl-t" style="top:${(x - FIRST) * ROW}px" aria-hidden="true">${fmtH(x)}</span>`;
+      for (let x = FIRST; x < LAST; x += STEP) h += `<button type="button" class="tl-hr${x % 1 ? " half" : ""}" data-h="${x}" ${blocked(x) ? "disabled" : ""} aria-label="${fmtH(x)} to ${fmtH(x + STEP)}${past(x) ? ", already passed" : blocked(x) ? ", booked" : ""}"></button>`;
+      for (let x = FIRST; x <= LAST; x += STEP) h += `<span class="tl-t${x % 1 ? " half" : ""}" style="top:${px(x)}px" aria-hidden="true">${x % 1 ? fmtH(x).slice(0, -3) : fmtH(x)}</span>`;
       h += held().map((r) => blockAt(r, "tl-held", `<b>${r.status === "approved" ? "Booked" : "Held"}</b>${esc(r.agent.name)}`)).join("");
       h += onTheMls().map((e) => blockAt(e, "tl-mls", "<b>On the MLS</b>")).join("");
       h += `<div class="tl-b tl-sel" id="arSel" tabindex="0" hidden><span id="arSelText"></span>
         <button type="button" class="tl-h" data-edge="from"></button><button type="button" class="tl-h" data-edge="to"></button></div>`;
       $("arSlots").innerHTML = h;
-      $("arSlots").style.height = `${(LAST - FIRST) * ROW}px`;
+      $("arSlots").style.height = `${px(LAST)}px`;
       drawSel();
     }
     function drawSel() {
@@ -553,8 +585,8 @@
       if (b) {
         b.hidden = !sel;
         if (sel) {
-          b.style.top = `${(sel.from - FIRST) * ROW + 2}px`; b.style.height = `${n * ROW - 3}px`;
-          $("arSelText").innerHTML = `<b>${fmtSpan(sel)}</b>${n > 1 ? `<span>${n} hours</span>` : ""}`;
+          b.style.top = `${px(sel.from) + 2}px`; b.style.height = `${(n / STEP) * ROW - 3}px`;
+          $("arSelText").innerHTML = `<b>${fmtSpan(sel)}</b>${n > 1 ? `<span>${span(n)}</span>` : ""}`;
           b.setAttribute("aria-label", `New open house, ${fmtSpan(sel)}. Use the up and down arrow keys to move it.`);
           b.querySelector('[data-edge="from"]').setAttribute("aria-label", `Start time, ${fmtH(sel.from)}. Use the up and down arrow keys to change it.`);
           b.querySelector('[data-edge="to"]').setAttribute("aria-label", `End time, ${fmtH(sel.to)}. Use the up and down arrow keys to change it.`);
@@ -562,7 +594,7 @@
       }
       // Others waiting for a decision on this day don't hold their hours, but approving this one means theirs can't be.
       const waiting = requests.filter((r) => r.mls === home.mls && r.iso === day.iso && r.status === "pending" && !r.holds);
-      $("arHint").innerHTML = [sel ? `${fmtSpan(sel)} (${n} hour${n === 1 ? "" : "s"})` : "",
+      $("arHint").innerHTML = [sel ? `${fmtSpan(sel)} (${span(n)})` : "",
         waiting.length ? `Also waiting for a decision: ${waiting.map((r) => `${esc(r.agent.name)}, ${esc(fmtSpan(r))}`).join("; ")}.` : ""].filter(Boolean).join("<br>");
       steps();
     }
@@ -570,29 +602,30 @@
       if (!next || (sel && next.from === sel.from && next.to === sel.to)) return;
       sel = next; drawSel();
     }
-    // A tap on an hour picks it; right after picking one hour, a tap on a later hour stretches the request to it.
+    // A tap on a time picks an hour from it, or the half hour when the next one is booked or past closing. Right
+    // after that, a tap on a later time stretches the request to it.
     function tapHour(h) {
-      if (sel && sel.to - sel.from === 1 && h >= sel.to && free(sel.from, h + 1)) setSel({ from: sel.from, to: h + 1 });
-      else setSel({ from: h, to: h + 1 });
+      if (sel && sel.to - sel.from <= 1 && h >= sel.to && free(sel.from, h + STEP)) setSel({ from: sel.from, to: h + STEP });
+      else setSel({ from: h, to: h + 1 <= LAST && free(h, h + 1) ? h + 1 : h + STEP });
     }
-    // Where a drag lands, kept clear of booked hours: an edge stops at the first booked hour in its way; a moved
-    // block goes where it's dropped if that's free, or else to the free spot nearest it on the way back.
+    // Where a drag lands, in half hours, kept clear of booked times: an edge stops at the first booked half hour in
+    // its way; a moved block goes where it's dropped if that's free, or else to the free spot nearest it on the way back.
     let drag = null;
     function dragTo(y) {
-      const top = $("arSlots").getBoundingClientRect().top, line = FIRST + Math.round((y - top) / ROW);
+      const top = $("arSlots").getBoundingClientRect().top, line = FIRST + Math.round((y - top) / ROW) * STEP;
       if (drag.kind === "from") {
         let f = sel.from;
-        if (line < f) while (f > line && f > FIRST && !blocked(f - 1)) f--; else f = Math.min(line, sel.to - 1);
+        if (line < f) while (f > line && f > FIRST && !blocked(f - STEP)) f -= STEP; else f = Math.min(line, sel.to - STEP);
         return { from: f, to: sel.to };
       }
       if (drag.kind === "to") {
         let t = sel.to;
-        if (line > t) while (t < line && t < LAST && !blocked(t)) t++; else t = Math.max(line, sel.from + 1);
+        if (line > t) while (t < line && t < LAST && !blocked(t)) t += STEP; else t = Math.max(line, sel.from + STEP);
         return { from: sel.from, to: t };
       }
       const o = drag.orig, n = o.to - o.from;
-      let f = Math.min(LAST - n, Math.max(FIRST, o.from + Math.round((y - top - drag.y) / ROW)));
-      while (f !== o.from && !free(f, f + n)) f += f < o.from ? 1 : -1;
+      let f = Math.min(LAST - n, Math.max(FIRST, o.from + Math.round((y - top - drag.y) / ROW) * STEP));
+      while (f !== o.from && !free(f, f + n)) f += f < o.from ? STEP : -STEP;
       return { from: f, to: f + n };
     }
     const tl = $("arSlots");
@@ -612,7 +645,7 @@
     tl.addEventListener("keydown", (e) => {
       if (!sel || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || !e.target.closest(".tl-sel")) return;
       e.preventDefault();
-      const s = e.key === "ArrowUp" ? -1 : 1, edge = e.target.closest(".tl-h")?.dataset.edge;
+      const s = e.key === "ArrowUp" ? -STEP : STEP, edge = e.target.closest(".tl-h")?.dataset.edge;
       const next = edge === "from" ? { from: sel.from + s, to: sel.to } : edge === "to" ? { from: sel.from, to: sel.to + s } : { from: sel.from + s, to: sel.to + s };
       if (next.from >= FIRST && next.to <= LAST && next.from < next.to && free(next.from, next.to)) setSel(next);
     });
@@ -630,9 +663,9 @@
       $("arHow").hidden = !(auto && onMls());
       $("arEmailsRow").hidden = !auto; // only an approval sends confirmations
       $("arAutoNote").innerHTML = !auto ? `It waits under Waiting for a decision, with its hours held for ${first}. Nobody is emailed until it's approved.`
-        : onMls() && how === "agent" ? `The AI agent enters it on the MLS. Once it's there, it's approved${mail ? ` and ${first} gets the confirmation email` : ", and nobody is emailed"}.`
+        : onMls() && how === "agent" ? `The AI agent enters it on the MLS. Once it's there, it's approved${mail ? ` and ${getters()} the confirmation email` : ", and nobody is emailed"}.`
         : onMls() && !how ? "Approved now. Choose how it goes on the MLS."
-        : mail ? `Approved now. ${first} gets the confirmation email with the access details and a calendar invite, and the team gets a copy.`
+        : mail ? `Approved now. ${getters()} the confirmation email with the access details and a calendar invite, and the team gets a copy.`
         : `Approved now, and nobody is emailed: not ${first}, the team, or the team calendar. Let ${first} know yourself.`;
       const clash = mlsClash(), exact = clash && clash.from === sel.from && clash.to === sel.to;
       $("arErr").hidden = !clash;
@@ -640,11 +673,22 @@
         : `That overlaps an open house already on the MLS (${fmtSpan(clash)}).`;
       const when = `${day.label}, ${day.date}, ${fmtSpan(sel)}`;
       $("arSubmit").textContent = !auto ? `Add request for ${when}` : onMls() && how === "agent" ? `Add and send to the AI agent: ${when}` : `Add and approve ${when}`;
-      $("arSubmit").disabled = !!clash || (auto && onMls() && !how);
+      const sec = secondary();
+      if (!clash && sec === false && $("arSec").value) {
+        const same = $("arSec").value !== OTHER || ($("arSecEmail").value.trim().toLowerCase() === agent()?.email);
+        $("arErr").hidden = !same; if (same) $("arErr").textContent = "The secondary agent can't be the agent hosting it.";
+      }
+      $("arSubmit").disabled = !!clash || (auto && onMls() && !how) || sec === false;
     }
 
     $("arAgent").onchange = () => { $("arOther").hidden = $("arAgent").value !== OTHER; if (!$("arOther").hidden) $("arName").focus(); steps(); };
     $("arName").oninput = $("arEmail").oninput = steps;
+    $("arSec").onchange = () => {
+      $("arSecOther").hidden = $("arSec").value !== OTHER; $("arSecNote").hidden = !$("arSec").value;
+      if (!$("arSecOther").hidden) $("arSecName").focus();
+      paintSend();
+    };
+    $("arSecName").oninput = $("arSecEmail").oninput = paintSend;
     $("arHome").onchange = () => { home = d.homes.find((h) => h.mls === $("arHome").value) || null; day = null; sel = null; if (home) paintDays(); steps(); };
     $("arDays").onclick = (e) => {
       const b = e.target.closest(".ar-day"); if (!b || b.disabled) return;
@@ -656,14 +700,14 @@
     $("arSubmit").onclick = async () => {
       const btn = $("arSubmit"), a = agent(), auto = $("arAuto").checked, mail = !auto || $("arEmails").checked;
       btn.disabled = true; $("arErr").hidden = true;
-      const r = await api("POST", "/api/team/new-request", { agent: a, mls: home.mls, iso: day.iso, from: sel.from, to: sel.to,
+      const r = await api("POST", "/api/team/new-request", { agent: a, secondary: secondary() || null, mls: home.mls, iso: day.iso, from: sel.from, to: sel.to,
         notes: $("arNotes").value, autoApprove: auto, method: auto && onMls() ? method() : null, sendEmails: mail });
       if (!r.ok && r.status !== 502) { $("arErr").textContent = r.data.message || "Couldn't add the request. Try again."; $("arErr").hidden = false; btn.disabled = false; return; }
       const first = firstName();
       if (r.status === 502) toast(r.data.message || `Added, but the email to ${first} failed to send.`, true);
       else if (r.data.approving) return void (location.href = `/respond/?id=${encodeURIComponent(r.data.id)}`); // follow the AI agent there
       else toast(r.data.status !== "approved" ? `Added. It's waiting for a decision, with ${first}'s hours held.`
-        : mail ? `Added and approved. ${first} was emailed the confirmation.` : "Added and approved. Nobody was emailed.");
+        : mail ? `Added and approved. ${secondary() ? `${first} and ${secondary().name.split(" ")[0]} were` : `${first} was`} emailed the confirmation.` : "Added and approved. Nobody was emailed.");
       renderRequests();
     };
     $("arAgent").focus();
@@ -671,8 +715,8 @@
 
   function exportCsv(list = filtered(), name = "open-house-requests") {
     const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const head = ["Date", "Day", "Time", "Address", "City", "MLS", "Agent", "Agent email", "Phone", "Status", "Decided by", "Decided at", "Requested at", "Notes", ...FB_HEAD];
-    const rows = list.map((r) => [r.iso, r.day, r.time, r.addr, r.city, r.mls, r.agent.name, r.agent.email, r.phone, STATUS[shownStatus(r)] || r.status,
+    const head = ["Date", "Day", "Time", "Address", "City", "MLS", "Agent", "Agent email", "Phone", "Secondary agent", "Secondary agent email", "Status", "Decided by", "Decided at", "Requested at", "Notes", ...FB_HEAD];
+    const rows = list.map((r) => [r.iso, r.day, r.time, r.addr, r.city, r.mls, r.agent.name, r.agent.email, r.phone, r.secondary?.name, r.secondary?.email, STATUS[shownStatus(r)] || r.status,
       r.decidedBy, r.decidedAt ? new Date(r.decidedAt).toISOString() : "", new Date(r.createdAt).toISOString(), r.notes, ...fbCsv(r.feedback)]);
     const blob = new Blob([[head, ...rows].map((row) => row.map(cell).join(",")).join("\n")], { type: "text/csv" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${name}-${todayIso()}.csv`; a.click();
@@ -680,23 +724,26 @@
   }
 
   // ---- One agent's history -------------------------------------------------
-  // Every open house the agent has requested, newest first, with a photo of each home. Search narrows the
-  // table to an address (or MLS#), and it's split into pages like the Requests list.
+  // Every open house the agent has requested, and every one they were the secondary agent on, newest first, with a
+  // photo of each home. Search narrows the table to an address (or MLS#), and it's split into pages like the Requests list.
   async function renderAgent(email) {
     const [ok, g] = await Promise.all([loadRequests(), api("GET", "/api/admin/agreements")]);
     if (!ok) { view.innerHTML = '<p class="empty">Could not load requests.</p>'; return; }
     const today = todayIso();
-    const mine = requests.filter((r) => r.agent.email.toLowerCase() === email).sort((a, b) => b.iso.localeCompare(a.iso) || b.from - a.from);
+    const asked = (r) => r.agent.email.toLowerCase() === email;
+    const mine = requests.filter((r) => asked(r) || (isSecondaryOf(r, email) && r.status !== "declined" && r.status !== "expired"))
+      .sort((a, b) => b.iso.localeCompare(a.iso) || b.from - a.from);
     // Whether they've signed the Support and Referral Agreement, once it's required (the team doesn't sign it).
     const ag = g.ok && g.data.on && !g.data.exempt.includes(email) ? g.data.agreements.find((x) => x.email === email) || {} : null;
     const signed = !ag ? "" : ag.status === "signed" ? `Signed the Support and Referral Agreement ${esc(fmtSigned(ag.signedAt))} · ${signedCopy(email)}`
       : ag.status === "declined" ? "Declined the Support and Referral Agreement"
       : `Hasn't signed the Support and Referral Agreement yet${ag.status === "pending" ? " (started)" : ""}`;
-    const name = (mine.find((r) => r.agent.name) || {}).agent?.name || ag?.name || email;
+    const name = (mine.find(asked) || {}).agent?.name || mine.find((r) => !asked(r))?.secondary.name || ag?.name || email;
     const hosted = mine.filter((r) => r.status === "approved" && r.iso < today);
+    const second = hosted.filter((r) => !asked(r)).length; // of those, as the secondary agent
     const upcoming = mine.filter((r) => r.status === "approved" && r.iso >= today);
     const homes = new Set(hosted.map((r) => r.mls || r.addr));
-    const phone = (mine.find((r) => r.phone) || {}).phone;
+    const phone = (mine.find((r) => asked(r) && r.phone) || {}).phone;
     let search = "", page = 1, per = PAGE_SIZES[0];
     view.innerHTML = `
       <p style="margin:22px 0 0"><a href="${me.admin ? "#agents" : "#requests"}">← ${me.admin ? "All agents" : "All requests"}</a></p>
@@ -704,10 +751,10 @@
         <p class="sub"><a href="mailto:${esc(email)}">${esc(email)}</a>${phone ? ` · ${esc(phone)}` : ""} · <a href="#reporting/agent/${encodeURIComponent(email)}">Open house report</a></p>
         ${signed ? `<p class="sub" style="margin-top:4px">${signed}</p>` : ""}</div></section>
       <div class="stats">
-        <div class="card stat"><b>${hosted.length}</b><span>Open houses hosted</span></div>
+        <div class="card stat"><b>${hosted.length}</b><span>Open houses hosted${second ? ` <span class="fine">(${second} as secondary agent)</span>` : ""}</span></div>
         <div class="card stat"><b>${upcoming.length}</b><span>Upcoming approved</span></div>
         <div class="card stat"><b>${homes.size}</b><span>Different homes hosted</span></div>
-        <div class="card stat"><b>${mine.length}</b><span>Requests all time</span></div>
+        <div class="card stat"><b>${mine.filter(asked).length}</b><span>Requests all time</span></div>
       </div>
       ${mine.length ? `<div class="toolbar">
         <input class="field" id="search" type="search" placeholder="Search address or MLS#" aria-label="Search ${esc(name)}'s open houses by address">
@@ -728,8 +775,9 @@
       $("rows").innerHTML = list.slice(first, last).map((r) => `<tr>
           <td class="when" data-l="Open house"><b>${dayDate(r)}</b><div class="sub">${esc(hours(r))}</div></td>
           <td class="pic">${thumb(r)}</td>
-          <td class="home" data-l="Home">${esc(place(r))}<div class="sub">${mlsNo(r)}</div></td>
-          <td class="status" data-l="Status">${statusPill(r)}${fbNote(r)}</td>
+          <td class="home" data-l="Home">${esc(place(r))}<div class="sub">${mlsNo(r)}</div>${asked(r) ? r.secondary ? `<div class="sub">With ${agentLink(r.secondary.email, r.secondary.name)}, secondary</div>` : ""
+            : `<div class="sub">Secondary agent · hosted by ${agentLink(r.agent.email, r.agent.name)}</div>`}</td>
+          <td class="status" data-l="Status">${statusPill(r)}${asked(r) ? fbNote(r) : ""}</td>
           <td class="decided${r.decidedBy || r.imported ? "" : " none"}" data-l="Decided">${decided(r)}</td>
         </tr>`).join("") || `<tr><td colspan="5" class="empty">${mine.length ? "No open houses match that address." : "No open house requests yet."}</td></tr>`;
     };
@@ -835,12 +883,12 @@
       <div class="fbq" id="fbList"></div>
       ${pagerHtml("Pages of feedback", fbPer)}`;
     const status = () => (statusKnown ? fbStatus : "all");
-    const matches = ({ h, o }) => { const q = fbSearch.trim().toLowerCase(); return !q || [h.addr, h.city, h.zip, ...h.mls, o.agent.name, o.agent.email].join(" ").toLowerCase().includes(q); };
+    const matches = ({ h, o }) => { const q = fbSearch.trim().toLowerCase(); return !q || [h.addr, h.city, h.zip, ...h.mls, o.agent.name, o.agent.email, o.secondary?.name, o.secondary?.email].join(" ").toLowerCase().includes(q); };
     const card = ({ h, o }) => `<article class="card fbcard${o.feedback.brokerFlag ? " flag" : ""}">
         <div class="homecell">${h.img ? `<img class="thumb" src="${esc(photo(h.img))}" alt="" loading="lazy">` : '<div class="thumb"></div>'}
           <div><h3>${homeName(h)}${status() === "all" && statusKnown ? ` <span class="sub">· ${h.active ? "Active" : "Past"}</span>` : ""}
             ${o.feedback.brokerFlag ? '<span class="pill declined">⚠ Flagged for broker</span>' : ""}</h3>
-          <div class="meta">${esc(withYear(o))} · ${esc(o.time)} · Hosted by ${agentLink(o.agent.email, o.agent.name)}</div>
+          <div class="meta">${esc(withYear(o))} · ${esc(o.time)} · Hosted by ${hostLinks(o)}</div>
           <div class="meta">${o.feedback.enteredBy ? `Entered by ${esc(o.feedback.enteredBy.name || "the team")}` : "Received"} ${esc(fmtDate(o.feedback.at))}</div></div></div>
         ${fbText(o.feedback)}
       </article>`;
@@ -852,7 +900,7 @@
       box.innerHTML = `<h2>Waiting on feedback (${list.length})</h2>
         <p class="sub">${list.length === 1 ? "This open house" : "These open houses"} ended without feedback. Ask the agent for it, or open the home to enter it yourself.</p>
         <ul>${list.map(({ h, o }) => { const first = esc(o.agent.name.split(" ")[0]); return `<li>
-          <div><b>${homeName(h)}</b><div class="sub">${esc(withYear(o))} · ${esc(o.time)} · Hosted by ${agentLink(o.agent.email, o.agent.name)}</div>
+          <div><b>${homeName(h)}</b><div class="sub">${esc(withYear(o))} · ${esc(o.time)} · Hosted by ${hostLinks(o)}</div>
             ${askedSoFar(o) ? `<div class="sub">${askedSoFar(o)}</div>` : ""}</div>
           <span class="fbacts"><button class="btn ghost small" data-wask="email" data-id="${esc(o.id)}">${o.reminded ? "Email another reminder" : `Email ${first}`}</button>
             ${o.phone ? `<button class="btn ghost small" data-wask="text" data-id="${esc(o.id)}">${o.texted ? "Text another reminder" : `Text ${first}`}</button>` : ""}</span></li>`; }).join("")}</ul>`;
@@ -926,7 +974,7 @@
     const card = (o) => `<article class="card fbcard${o.feedback?.brokerFlag ? " flag" : ""}" data-oh="${esc(o.id)}">
         <div>
           <h3>${esc(withYear(o))} · ${esc(o.time)} ${o.feedback?.brokerFlag ? '<span class="pill declined">⚠ Flagged for broker</span>' : ""}</h3>
-          <div class="meta">Hosted by ${agentLink(o.agent.email, o.agent.name)}${o.feedback ? ` · ${o.feedback.enteredBy ? `feedback entered by ${esc(o.feedback.enteredBy.name || "the team")}` : "feedback sent"} ${esc(fmtDate(o.feedback.at))}` : ""}</div>
+          <div class="meta">Hosted by ${hostLinks(o)}${o.feedback ? ` · ${o.feedback.enteredBy ? `feedback entered by ${esc(o.feedback.enteredBy.name || "the team")}` : "feedback sent"} ${esc(fmtDate(o.feedback.at))}` : ""}</div>
           ${o.feedback ? fbText(o.feedback) : waiting(o)}
         </div></article>`;
     // No feedback: who was emailed or texted about it, and buttons to email the agent a reminder with the feedback
@@ -1075,8 +1123,8 @@
   // One row per open house ({ h: home, o: open house }), with when its feedback came in.
   // `named`: the name is the whole file name (a report's title), rather than a prefix for today's date.
   function exportFeedbackCsv(list, name, named) {
-    const head = ["Address", "City", "ZIP", "MLS", "Date", "Day", "Time", "Agent", "Agent email", "Feedback received", ...FB_HEAD];
-    const rows = list.map(({ h, o }) => [h.addr, h.city, h.zip, o.mls, o.iso, o.day, o.time, o.agent.name, o.agent.email,
+    const head = ["Address", "City", "ZIP", "MLS", "Date", "Day", "Time", "Agent", "Agent email", "Secondary agent", "Secondary agent email", "Feedback received", ...FB_HEAD];
+    const rows = list.map(({ h, o }) => [h.addr, h.city, h.zip, o.mls, o.iso, o.day, o.time, o.agent.name, o.agent.email, o.secondary?.name, o.secondary?.email,
       o.feedback?.at ? new Date(o.feedback.at).toISOString() : "", ...fbCsv(o.feedback)]);
     downloadCsv(head, rows, named ? name : `${name}-${todayIso()}`);
   }
@@ -1203,13 +1251,13 @@
         <div class="card rp-sent"><span class="fine">General sentiment</span><b>${esc(sentiment(fbs))}</b>${flags ? `<span class="flagged">⚠ ${flags} flagged for the broker</span>` : ""}</div>
         <h2 class="section">Open houses</h2>
         <div class="card table-wrap rp-flow"><table class="stack rp-table"><thead><tr><th>Date</th><th>Time</th><th>Hosted by</th><th>Groups</th><th>Interest</th><th>Price</th></tr></thead><tbody>
-          ${ohs.map((o) => `<tr><td data-l="Date"><b>${esc(withYear(o))}</b></td><td data-l="Time">${esc(o.time)}</td><td data-l="Hosted by">${esc(o.agent.name)}</td>
+          ${ohs.map((o) => `<tr><td data-l="Date"><b>${esc(withYear(o))}</b></td><td data-l="Time">${esc(o.time)}</td><td data-l="Hosted by">${esc(o.agent.name)}${o.secondary ? `<div class="sub">with ${esc(o.secondary.name)}, secondary</div>` : ""}</td>
             ${o.feedback ? `<td data-l="Groups">${o.feedback.visitors}</td><td data-l="Interest">${esc(INTEREST[o.feedback.interest] || "—")}</td><td data-l="Price">${esc(PRICE[o.feedback.price] || "—")}</td>`
               : '<td colspan="3" class="sub" data-l="Feedback">No feedback</td>'}</tr>`).join("") || '<tr><td colspan="6" class="empty">No open houses in this time frame.</td></tr>'}
         </tbody></table></div>
         <h2 class="section">Feedback</h2>
         <div class="fbq">${ohs.filter((o) => o.feedback).map((o) => `<article class="card fbcard${o.feedback.brokerFlag ? " flag" : ""}">
-            <h3>${esc(withYear(o))} · ${esc(o.time)}</h3><div class="meta">Hosted by ${esc(o.agent.name)}</div>${fbText(o.feedback)}</article>`).join("")
+            <h3>${esc(withYear(o))} · ${esc(o.time)}</h3><div class="meta">Hosted by ${hostNames(o)}</div>${fbText(o.feedback)}</article>`).join("")
           || '<p class="empty">No feedback in this time frame.</p>'}</div>`;
     };
     wireTimeframe(paint);
@@ -1244,7 +1292,7 @@
       const byHome = new Map();
       for (const e of list) byHome.set(e.h.key, { h: e.h, n: (byHome.get(e.h.key)?.n || 0) + 1 });
       return { k, name: by.name(k), oh: list.length, homes: [...byHome.values()].sort((a, b) => b.n - a.n || place(a.h).localeCompare(place(b.h))),
-        agents: [...new Set(list.map((e) => e.o.agent.name))].sort(), fb: fbs.length, groups: fbs.reduce((n, f) => n + (Number(f.visitors) || 0), 0) };
+        agents: [...new Set(list.map((e) => e.o.agent.name + (e.o.secondary ? ` with ${e.o.secondary.name}` : "")))].sort(), fb: fbs.length, groups: fbs.reduce((n, f) => n + (Number(f.visitors) || 0), 0) };
     });
   }
   // The chart in its card, with the box that shows a period's details.
@@ -1342,14 +1390,16 @@
   // ---- Report by Agent
   // One or more agents' open houses (#reporting/agent/<email>,<email>): how many, at which homes, the groups that came,
   // a chart over time, every open house and all the feedback they left. Filters: the time frame and the homes.
+  // Open houses they were the secondary agent on count too, and say so; "Feedback left" counts only the ones they
+  // hosted themselves, since the feedback is the hosting agent's to send.
   let rpAgents = new Set(), rpAgentHomesOut = new Set();
   function reportByAgent({ homes, statusKnown }, arg) {
     // Everyone who has hosted, by email; the name on their newest open house; how many they've hosted.
     const agents = new Map();
-    for (const h of homes) for (const o of h.openHouses) {
-      const e = o.agent.email.toLowerCase(), a = agents.get(e);
-      if (!a) agents.set(e, { email: e, name: o.agent.name, iso: o.iso, n: 1 });
-      else { a.n++; if (o.iso > a.iso) Object.assign(a, { name: o.agent.name, iso: o.iso }); }
+    for (const h of homes) for (const o of h.openHouses) for (const p of [o.agent, o.secondary].filter(Boolean)) {
+      const e = p.email.toLowerCase(), a = agents.get(e);
+      if (!a) agents.set(e, { email: e, name: p.name, iso: o.iso, n: 1 });
+      else { a.n++; if (o.iso > a.iso) Object.assign(a, { name: p.name, iso: o.iso }); }
     }
     const list = [...agents.values()].sort((a, b) => a.name.localeCompare(b.name));
     if (arg) rpAgents = new Set(decodeURIComponent(arg).toLowerCase().split(",").filter((e) => agents.has(e)));
@@ -1375,9 +1425,12 @@
       }
       const by = BY[rpBy], many = chosen.length > 1;
       const ohs = homes.filter((h) => !rpAgentHomesOut.has(h.key)).flatMap((h) => h.openHouses
-        .filter((o) => rpAgents.has(o.agent.email.toLowerCase()) && inRange(o, rpFrame())).map((o) => ({ h, o })))
+        .filter((o) => (rpAgents.has(o.agent.email.toLowerCase()) || (o.secondary && rpAgents.has(o.secondary.email.toLowerCase()))) && inRange(o, rpFrame())).map((o) => ({ h, o })))
         .sort((a, b) => b.o.iso.localeCompare(a.o.iso) || (b.o.from || 0) - (a.o.from || 0));
       const rows = periodRows(ohs, by), fbs = ohs.filter((e) => e.o.feedback);
+      // Hosted by one of them (feedback is theirs to leave), and how many they were only the secondary agent on.
+      const led = ohs.filter((e) => rpAgents.has(e.o.agent.email.toLowerCase())), ledFb = led.filter((e) => e.o.feedback);
+      const second = ohs.length - led.length;
       const groups = fbs.reduce((n, e) => n + (Number(e.o.feedback.visitors) || 0), 0);
       const frame = frameText(ohs.map((e) => e.o.iso));
       const names = chosen.length <= 3 ? chosen.map((a) => a.name).join(", ").replace(/, ([^,]*)$/, " and $1") : `${chosen.length} agents`;
@@ -1386,30 +1439,32 @@
       $("rpCsv").onclick = () => exportFeedbackCsv(ohs, document.title, true);
       // With several agents, a line each: their open houses, homes, groups and how much feedback they left.
       const perAgent = many ? chosen.map((a) => {
-        const mine = ohs.filter((e) => e.o.agent.email.toLowerCase() === a.email), f = mine.filter((e) => e.o.feedback);
-        return `<tr><td data-l="Agent"><b>${esc(a.name)}</b></td><td data-l="Open houses">${mine.length}</td><td data-l="Homes">${new Set(mine.map((e) => e.h.key)).size}</td>
-          <td data-l="Groups attended">${f.length ? f.reduce((n, e) => n + (Number(e.o.feedback.visitors) || 0), 0) : "—"}</td><td data-l="Feedback left">${mine.length ? `${f.length} of ${mine.length}` : "—"}</td></tr>`;
+        const own = (e) => e.o.agent.email.toLowerCase() === a.email;
+        const mine = ohs.filter((e) => own(e) || isSecondaryOf(e.o, a.email)), f = mine.filter((e) => e.o.feedback);
+        const hostedMine = mine.filter(own), sec = mine.length - hostedMine.length;
+        return `<tr><td data-l="Agent"><b>${esc(a.name)}</b></td><td data-l="Open houses">${mine.length}${sec ? ` <span class="sub">(${sec} as secondary)</span>` : ""}</td><td data-l="Homes">${new Set(mine.map((e) => e.h.key)).size}</td>
+          <td data-l="Groups attended">${f.length ? f.reduce((n, e) => n + (Number(e.o.feedback.visitors) || 0), 0) : "—"}</td><td data-l="Feedback left">${hostedMine.length ? `${hostedMine.filter((e) => e.o.feedback).length} of ${hostedMine.length}` : "—"}</td></tr>`;
       }).join("") : "";
       $("rpBody").innerHTML = `
         ${reportHead("Report by Agent", names, `${many ? `${esc(chosen.map((a) => a.name).join(", "))} · ` : `<a href="mailto:${esc(chosen[0].email)}">${esc(chosen[0].email)}</a> · `}${esc(homesText)}`, frame)}
         <div class="stats">
-          <div class="card stat"><b>${ohs.length}</b><span>Open houses</span></div>
+          <div class="card stat"><b>${ohs.length}</b><span>Open houses${second ? ` <span class="fine">(${second} as secondary agent)</span>` : ""}</span></div>
           <div class="card stat"><b>${new Set(ohs.map((e) => e.h.key)).size}</b><span>Homes</span></div>
           <div class="card stat"><b>${fbs.length ? groups : "—"}</b><span>Groups attended${fbs.length < ohs.length ? ` <span class="fine">(${fbs.length} of ${ohs.length} reported)</span>` : ""}</span></div>
-          <div class="card stat"><b>${ohs.length ? `${fbs.length} of ${ohs.length}` : "—"}</b><span>Feedback left</span></div>
+          <div class="card stat"><b>${led.length ? `${ledFb.length} of ${led.length}` : "—"}</b><span>Feedback left${second ? ' <span class="fine">(as hosting agent)</span>' : ""}</span></div>
         </div>
         ${chartCard(rows)}
         ${many ? `<h2 class="section">By agent</h2>
         <div class="card table-wrap rp-flow"><table class="stack rp-table"><thead><tr><th>Agent</th><th>Open houses</th><th>Homes</th><th>Groups attended</th><th>Feedback left</th></tr></thead><tbody>${perAgent}</tbody></table></div>` : ""}
         <h2 class="section">Open houses</h2>
         <div class="card table-wrap rp-flow"><table class="stack rp-table"><thead><tr><th>Date</th><th>Time</th><th>Home</th>${many ? "<th>Hosted by</th>" : ""}<th>Groups</th><th>Interest</th><th>Price</th></tr></thead><tbody>
-          ${ohs.map(({ h, o }) => `<tr><td data-l="Date"><b>${esc(withYear(o))}</b></td><td data-l="Time">${esc(o.time)}</td><td data-l="Home">${esc(place(h))}</td>${many ? `<td data-l="Hosted by">${esc(o.agent.name)}</td>` : ""}
+          ${ohs.map(({ h, o }) => `<tr><td data-l="Date"><b>${esc(withYear(o))}</b></td><td data-l="Time">${esc(o.time)}</td><td data-l="Home">${esc(place(h))}${!many && o.secondary ? `<div class="sub">${rpAgents.has(o.agent.email.toLowerCase()) ? `With ${esc(o.secondary.name)}, secondary` : `Secondary agent · hosted by ${esc(o.agent.name)}`}</div>` : ""}</td>${many ? `<td data-l="Hosted by">${hostNames(o)}</td>` : ""}
             ${o.feedback ? `<td data-l="Groups">${o.feedback.visitors}</td><td data-l="Interest">${esc(INTEREST[o.feedback.interest] || "—")}</td><td data-l="Price">${esc(PRICE[o.feedback.price] || "—")}</td>`
               : '<td colspan="3" class="sub" data-l="Feedback">No feedback</td>'}</tr>`).join("") || `<tr><td colspan="${many ? 7 : 6}" class="empty">No open houses in this time frame.</td></tr>`}
         </tbody></table></div>
         <h2 class="section">Feedback</h2>
         <div class="fbq">${fbs.map(({ h, o }) => `<article class="card fbcard${o.feedback.brokerFlag ? " flag" : ""}">
-            <h3>${esc(place(h))}</h3><div class="meta">${esc(withYear(o))} · ${esc(o.time)} · Hosted by ${esc(o.agent.name)}</div>${fbText(o.feedback)}</article>`).join("")
+            <h3>${esc(place(h))}</h3><div class="meta">${esc(withYear(o))} · ${esc(o.time)} · Hosted by ${hostNames(o)}</div>${fbText(o.feedback)}</article>`).join("")
           || '<p class="empty">No feedback in this time frame.</p>'}</div>`;
       wireTip(rows, many);
     };
@@ -1618,7 +1673,7 @@
 
   function listingCard(l, d, onSaved, fb) {
     const c = document.createElement("article"); c.className = "card lcard" + (l.priority ? " pri" : ""); c.dataset.mls = l.mls;
-    const oh = l.openHouses.length ? `<div class="mls-oh">Already on the MLS: ${l.openHouses.map((o) => `${SHORT_DAY[o.day] || ""} ${o.from}:00–${o.to}:00`).join(", ")}</div>` : "";
+    const oh = l.openHouses.length ? `<div class="mls-oh">Already on the MLS: ${l.openHouses.map((o) => `${SHORT_DAY[o.day] || ""} ${hours(o)}`).join(", ")}</div>` : "";
     const badges = () => `${l.offered ? '<span class="pill approved">Published</span>' : '<span class="pill">Unpublished</span>'}${l.priority ? '<span class="pill priority">★ Priority</span>' : ""}${l.teamAdded ? '<span class="pill pending">Not on the MLS yet</span>' : ""}`;
     const facts = () => `${l.teamAdded ? "Added by the team" : `MLS# ${esc(l.mls)}`} · ${money(l.price)}${l.bd ? ` · ${esc(l.bd)} bd / ${esc(l.ba)} ba` : ""}${l.sf ? ` · ${Number(l.sf).toLocaleString()} sq ft` : ""}`;
     const cover = () => (l.img ? `<img src="${esc(photo(l.img, "medium"))}" alt="" loading="lazy">` : "");
@@ -1788,10 +1843,12 @@
       const domainOf = (e) => e.slice(e.lastIndexOf("@") + 1);
       const allowedDomains = [...new Set([...access.domains, ...access.env.domains])];
       const roster = new Map();
-      const add = (email, name) => { const k = email.toLowerCase(); if (!roster.has(k)) roster.set(k, { email: k, name: name || "", requests: 0, approved: 0, last: 0 }); const p = roster.get(k); if (name && !p.name) p.name = name; return p; };
+      const add = (email, name) => { const k = email.toLowerCase(); if (!roster.has(k)) roster.set(k, { email: k, name: name || "", requests: 0, approved: 0, second: 0, last: 0 }); const p = roster.get(k); if (name && !p.name) p.name = name; return p; };
       access.emails.forEach((e) => add(e)); access.env.emails.forEach((e) => add(e));
       access.admins.forEach((e) => add(e)); (access.team || []).forEach((e) => add(e));
       requests.forEach((r) => { const p = add(r.agent.email, r.agent.name); p.requests++; if (r.status === "approved") p.approved++; p.last = Math.max(p.last, r.createdAt); });
+      // Approved open houses they're the secondary agent on.
+      requests.forEach((r) => { if (r.secondary && r.status === "approved") add(r.secondary.email, r.secondary.name).second++; });
       ag?.agreements.forEach((x) => add(x.email, x.name)); // signed in and signed, but hasn't requested yet
 
       const how = (p) => {
@@ -1820,7 +1877,7 @@
             ${ag ? `<td data-l="Agreement">${agreementCell(ag, p.email)}</td>` : ""}
             <td data-l="Listing limit">${limitCell(p)}</td>
             <td data-l="Requests">${p.requests}</td>
-            <td data-l="Approved">${p.approved}</td>
+            <td data-l="Approved">${p.approved}${p.second ? `<div class="sub">+${p.second} as secondary</div>` : ""}</td>
             <td data-l="Last request">${p.last ? esc(fmtDate(p.last)) : '<span class="sub">—</span>'}</td>
             <td data-l="">${access.emails.includes(p.email) ? `<button class="link" data-rm="${esc(p.email)}">Remove</button>` : ""}</td>
           </tr>`).join("") || `<tr><td colspan="${ag ? 8 : 7}" class="empty">No one yet.</td></tr>`}</tbody></table></div>

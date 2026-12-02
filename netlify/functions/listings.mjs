@@ -33,7 +33,8 @@ export default async (req) => {
       ...all.filter((r) => r.mls === l.mls && holdsSlot(r) && r.agent.email !== user.email).map((r) => ({ day: dayKey(r.iso), from: r.from, to: r.to })),
       ...l.external,
     ],
-    mine: all.filter((r) => r.mls === l.mls && r.agent.email === user.email && live(r)).map((r) => ({ id: r.id, day: dayKey(r.iso), from: r.from, to: r.to, status: r.status, cancelRequested: openCancelRequest(r) })),
+    mine: all.filter((r) => r.mls === l.mls && r.agent.email === user.email && live(r)).map((r) => ({ id: r.id, day: dayKey(r.iso), from: r.from, to: r.to, status: r.status, cancelRequested: openCancelRequest(r),
+      secondary: r.secondary?.name || null })), // the secondary agent's name (requests.mjs)
   }));
   return json(200, { week: week.days, open, weekLabel: week.label, firstHour: week.firstHour, lastHour: week.lastHour, closesLabel: week.closesLabel, cutoffEnabled: week.cutoffEnabled, closed: false, limit, lockedMessage: LIMIT_MESSAGE, listings });
 };

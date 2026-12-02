@@ -1,14 +1,16 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
 import { offeredListings, snapshot } from "../lib/listings.mjs";
-import { listRequests, saveRequest, newId, overlaps, historyFor, openRequestsOf, holdsSlot } from "../lib/requests.mjs";
+import { listRequests, saveRequest, newId, overlaps, historyFor, openRequestsOf, holdsSlot, cleanSecondary, agentDirectory } from "../lib/requests.mjs";
+import { listAgreements } from "../lib/agreement.mjs";
+import { getRoster } from "../lib/texts.mjs";
 import { sendRequestReceived, sendRequestSent, siteFor } from "../lib/email.mjs";
-import { fmtRange, chicagoNow, chicagoToUtc } from "../lib/time.mjs";
+import { fmtRange, chicagoNow, chicagoToUtc, onStep } from "../lib/time.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 import { openDays } from "../lib/week.mjs";
 import { getLimits, limitFor, overLimit, LIMIT_MESSAGE } from "../lib/limits.mjs";
 
 // GET  /api/requests -> the signed-in agent's own requests (history and status)
-// POST /api/requests -> submit a new request
+// POST /api/requests -> submit a new request; secondary: { email } adds a secondary agent from /api/agents
 export default async (req) => {
   if (req.method === "GET") {
     const [user, all] = await Promise.all([currentUser(req), listRequests()]); // read together
@@ -30,7 +32,7 @@ export default async (req) => {
   // Over the agent's listing limit: only the team can book it for them (team-new-request.mjs).
   if (listing && overLimit(listing.price, limitFor(limits, user.email))) return json(403, { error: "over_limit", message: LIMIT_MESSAGE });
   // A day the seller allows that's still ahead this week (any day, Monday to Sunday).
-  if (!listing || !listing.days.includes(b.day) || !openDays(week).includes(b.day) || !Number.isInteger(from) || !Number.isInteger(to)
+  if (!listing || !listing.days.includes(b.day) || !openDays(week).includes(b.day) || !onStep(from) || !onStep(to)
       || from < week.firstHour || to > week.lastHour || from >= to) {
     return json(400, { error: "invalid_request" });
   }
@@ -44,12 +46,20 @@ export default async (req) => {
   }
 
   const all = await listRequests();
+  // A secondary agent, picked from the same list /api/agents gives the page.
+  let secondary = null;
+  if (b.secondary?.email) {
+    const [agreements, roster] = await Promise.all([listAgreements().catch(() => []), getRoster().catch(() => ({ agents: [] }))]);
+    const s = cleanSecondary({ email: b.secondary.email }, user.email, agentDirectory(all, agreements, roster));
+    if (s.error) return json(400, { error: "invalid_secondary", message: s.error });
+    secondary = s.secondary;
+  }
   const mineLive = openRequestsOf(all, user.email, chicagoNow().date);
   if (mineLive.length >= 12) return json(429, { error: "too_many", message: "Too many open requests. Wait for some to be answered." });
   if (mineLive.some((r) => overlaps(r, candidate))) return json(409, { error: "overlap", message: "You already have a request that overlaps those hours." });
   if (all.some((r) => holdsSlot(r) && overlaps(r, candidate))) return json(409, { error: "taken", message: "Those hours were just taken. Pick another time." });
 
-  const record = { id: newId(), ...candidate, listing: snapshot(listing), notes, phone, agent: { email: user.email, name: user.name },
+  const record = { id: newId(), ...candidate, listing: snapshot(listing), notes, phone, agent: { email: user.email, name: user.name }, ...(secondary ? { secondary } : {}),
     site: siteFor(new URL(req.url).origin), status: "pending", createdAt: Date.now(), reminderSent: false };
   await saveRequest(record);
 

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
-import { adminEmails, parseList } from "./shared.mjs";
+import { adminEmails, parseList, normalizeEmail } from "./shared.mjs";
 import { dayMeta } from "./week.mjs";
 import { fmtRange } from "./time.mjs";
 import { feedbackOpen } from "./feedback.mjs";
@@ -26,19 +26,46 @@ export const openRequestsOf = (all, email, today) =>
 export const isTeam = (email) => [...adminEmails(), ...parseList(process.env.TEAM_EMAILS)].includes(String(email).toLowerCase());
 
 export const listRequests = async () => (await readAll(store(), "open-house-requests", "req/")).map(([, r]) => r);
-// One agent's own requests, every weekend and status, newest open house first.
-// Built field by field so nothing private (access details, other agents) can slip through.
+// ---- the secondary agent ---------------------------------------------------------------------------------------
+// An open house can have a secondary agent, who hosts it with the agent who asked for it: r.secondary = { email, name }
+// (requests made before Dec 2026 have none). The secondary agent gets the Confirmed, Reminder, Updated and Cancelled
+// emails and is on the calendar invite (email.mjs), and sees the open house on My Requests, but the feedback is the
+// hosting agent's to send, and only the hosting agent can ask to cancel. Reports count both (the Admin Console).
+export const isHost = (r, email) => String(r.agent?.email || "").toLowerCase() === String(email || "").toLowerCase();
+export const isSecondary = (r, email) => !!r.secondary?.email && r.secondary.email === String(email || "").toLowerCase();
+
+// Checks the secondary agent sent with a request. `b` is { email, name } or empty for none. Agents pick from the
+// directory (agentDirectory), whose name is used; the team may type anyone (`directory` null), name and email.
+// Returns { secondary } (null for none) or { error }.
+export function cleanSecondary(b, hostEmail, directory = null) {
+  if (!b || (!b.email && !b.name)) return { secondary: null };
+  const email = normalizeEmail(b.email);
+  const listed = email && directory?.find((a) => a.email === email);
+  if (directory && !listed) return { error: "Choose the secondary agent from the list." };
+  const name = listed ? listed.name : String(b.name || "").trim().slice(0, 80);
+  if (!email || !name) return { error: "Enter the secondary agent's name and email." };
+  if (email === String(hostEmail || "").toLowerCase()) return { error: "The secondary agent can't be the agent hosting it." };
+  return { secondary: { email, name } };
+}
+
+// One agent's requests, every weekend and status, newest open house first: the ones they asked for (role "host") and
+// the ones they're the secondary agent on (role "secondary"; only once approved or still waiting, never one that was
+// declined or expired, which never involved them).
+// Built field by field so nothing private (access details, other agents' contact details) can slip through.
 export const historyFor = (all, email) => {
   const me = String(email || "").toLowerCase();
-  return all.filter((r) => String(r.agent?.email || "").toLowerCase() === me)
+  const shown = (r) => isHost(r, me) || (isSecondary(r, me) && ["pending", "approved", "cancelled"].includes(r.status));
+  return all.filter(shown)
     .sort((a, b) => b.iso.localeCompare(a.iso) || b.from - a.from)
     .map((r) => {
-      const d = dayMeta(r.iso), l = r.listing || {};
+      const d = dayMeta(r.iso), l = r.listing || {}, host = isHost(r, me);
       return { id: r.id, status: r.status, mls: r.mls, iso: r.iso, from: r.from, to: r.to,
         addr: l.addr, city: l.city, zip: l.zip, img: l.img || null, day: d.label, date: d.date, time: fmtRange(r.from, r.to),
-        notes: r.notes || "", createdAt: r.createdAt, decidedAt: r.decidedAt || null, decidedBy: r.decidedByName || null,
+        role: host ? "host" : "secondary", hostName: host ? null : r.agent.name, secondaryName: r.secondary?.name || null,
+        notes: host ? r.notes || "" : "", createdAt: r.createdAt, decidedAt: r.decidedAt || null, decidedBy: r.decidedByName || null,
         cancelRequested: !!r.cancelRequest && !r.cancelRequest.outcome, // same rule as openCancelRequest in changes.mjs
-        feedback: r.feedback ? "sent" : feedbackOpen(r) ? "due" : null, visitors: r.feedback ? r.feedback.visitors : null };
+        // The secondary agent isn't asked for feedback; they only see that it was sent, not what it said (visitors too).
+        feedback: r.feedback ? "sent" : host && feedbackOpen(r) ? "due" : null, visitors: host && r.feedback ? r.feedback.visitors : null };
     });
 };
 
@@ -59,6 +86,18 @@ export function knownAgents(all, agreements = []) {
     if (email && a.signedName && !p?.name) by.set(email, { phone: "", ...p, email, name: a.signedName });
   }
   return [...by.values()].filter((p) => p.name).sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
+}
+
+// Who agents can pick as the secondary agent, and the team as host or secondary: everyone in knownAgents plus the
+// agent roster (texts.mjs; active agents, by their first email). [{ email, name }], by name.
+export function agentDirectory(all, agreements = [], roster = { agents: [] }) {
+  const list = knownAgents(all, agreements).map(({ email, name }) => ({ email, name }));
+  const have = new Set(list.map((a) => a.email));
+  for (const a of roster.agents || []) {
+    const emails = (a.emails || []).map((e) => String(e).toLowerCase());
+    if (a.name && emails[0] && !emails.some((e) => have.has(e))) { list.push({ email: emails[0], name: a.name }); have.add(emails[0]); }
+  }
+  return list.sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
 }
 
 export const getRequest =(id) => (/^[a-f0-9]{32}$/.test(id) ? store().get(`req/${id}`, { type: "json" }) : null);

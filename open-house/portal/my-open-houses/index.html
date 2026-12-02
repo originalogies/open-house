@@ -113,8 +113,9 @@ function myLabel(r){
 }
 // Each open house opens on its own page (/feedback/): its details, and after it ends the feedback form or what the agent sent.
 const detailUrl = r => "/feedback/?id=" + encodeURIComponent(r.id);
-// After an approved open house ends the agent can tell the team how it went.
-const feedbackLink = r => r.feedback === "due" ? `<a class="fbk" href="${esc(detailUrl(r))}">Leave feedback</a>`
+// After an approved open house ends the agent can tell the team how it went. On one they're the secondary agent on,
+// the agent who asked for it sends the feedback, so there's no link.
+const feedbackLink = r => r.role === "secondary" ? "" : r.feedback === "due" ? `<a class="fbk" href="${esc(detailUrl(r))}">Leave feedback</a>`
   : r.feedback === "sent" ? `<a class="fbk sent" href="${esc(detailUrl(r))}">Feedback sent</a>` : "";
 function renderMine(){
   const up = myReqs.filter(isUpcoming).sort((a,b) => a.iso.localeCompare(b.iso) || a.from - b.from);
@@ -127,8 +128,9 @@ function renderMine(){
   const list = myTab === "up" ? up : past;
   $("myohList").innerHTML = list.length ? list.map(r => { const [c,t] = myLabel(r); return `<li class="go" data-go="${esc(detailUrl(r))}">
       ${r.img ? `<img class="thumb" src="${esc(photoSrc(r.img, "small"))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="thumb"></div>'}
-      <div><div class="a"><a href="${esc(detailUrl(r))}">${esc(r.addr)}, ${esc(r.city)}</a></div><div class="w">${esc(r.day)}, ${esc(r.date)}${r.iso.slice(0,4)!==todayIso().slice(0,4)?`, ${esc(r.iso.slice(0,4))}`:""} · ${esc(r.time)}${r.status==="approved"&&r.decidedBy?` · approved by ${esc(r.decidedBy)}`:""}</div></div>
-      <span class="side"><span class="opill ${c}">${t}</span>${isUpcoming(r) && !r.cancelRequested ? `<button class="cancel" data-id="${esc(r.id)}">Request cancellation</button>` : ""}${feedbackLink(r)}</span></li>`; }).join("")
+      <div><div class="a"><a href="${esc(detailUrl(r))}">${esc(r.addr)}, ${esc(r.city)}</a></div><div class="w">${esc(r.day)}, ${esc(r.date)}${r.iso.slice(0,4)!==todayIso().slice(0,4)?`, ${esc(r.iso.slice(0,4))}`:""} · ${esc(r.time)}${r.status==="approved"&&r.decidedBy?` · approved by ${esc(r.decidedBy)}`:""}</div>
+        ${r.role === "secondary" ? `<div class="w">Secondary agent · hosted by ${esc(r.hostName)}</div>` : r.secondaryName ? `<div class="w">With ${esc(r.secondaryName)}, secondary agent</div>` : ""}</div>
+      <span class="side"><span class="opill ${c}">${t}</span>${isUpcoming(r) && !r.cancelRequested && r.role !== "secondary" ? `<button class="cancel" data-id="${esc(r.id)}">Request cancellation</button>` : ""}${feedbackLink(r)}</span></li>`; }).join("")
     : `<li><span class="empty">${myTab === "up" ? 'No upcoming open houses. <a href="/">Pick a home</a> to request one.' : "Your past open houses will show up here."}</span></li>`;
   $("myohErr").hidden = true;
   // The whole row opens the open house; its own links and buttons still do their thing.

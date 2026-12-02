@@ -12,7 +12,7 @@ Weekly open house request system for George & Noonan Real Estate Group listings 
 ## Weekly flow
 
 1. George & Noonan team chooses which listings are offered and adds open house instructions for each.
-2. Agents open the portal, pick a residential sale listing, a day (Saturday or Sunday) and an hourly time range between 9:00 AM and 7:00 PM.
+2. Agents open the portal, pick a residential sale listing, a day and a time range between 9:00 AM and 7:00 PM in half-hour steps, and can add a secondary agent, who gets the confirmation emails too.
 3. Request Received email goes to the George & Noonan team; Request Sent email goes to the agent.
 4. First approval locks the slot. The MLS entry is made and verified, then the Confirmed email goes to both, with access details and a calendar invite.
 5. Unanswered requests close Friday at 5:00 PM.
@@ -57,7 +57,7 @@ The first time an agent signs in, they must read and sign the George & Noonan Su
 
 ## Requests and email (Resend)
 
-`POST /api/requests` saves a request (Netlify Blobs) and sends templates 1 and 2. The team opens the Approve or Decline link, which goes to `/respond/`, signs in with Google, and confirms. Approving requires ticking "entered on the MLS" and then sends template 3 with the calendar invite. `netlify/functions/reminders.mjs` runs hourly, sends template 4 at 9:00 AM Central the day before, and expires unanswered requests after the Friday cutoff.
+`POST /api/requests` saves a request (Netlify Blobs) and sends templates 1 and 2. The team opens the Approve or Decline link, which goes to `/respond/`, signs in with Google, and confirms. Approving requires ticking "entered on the MLS" and then sends template 3 with the calendar invite. `netlify/functions/reminders.mjs` runs every 30 minutes, sends template 4 at 9:00 AM Central the day before, and expires unanswered requests after the Friday cutoff.
 
 | Variable | Purpose |
 |----------|---------|
