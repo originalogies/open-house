@@ -55,11 +55,15 @@ export function fields(req, extra = {}) {
     agent_phone: req.phone || "", agent_email: req.agent.email,
     secondary_name: req.secondary?.name || "", secondary_email: req.secondary?.email || "",
     approver_name: req.decidedByName || "", approved_at: req.decidedAt ? fmtReceived(req.decidedAt) : "",
-    ics_url: `${site(req)}/api/ics?id=${req.id}`,
+    ics_url: `${site(req)}/api/ics?id=${req.id}`, google_calendar: false,
     instructions: [],
     ...extra,
   };
 }
+
+// The open house's calendar UID, the same for the life of the request. The event on the team's Google calendar has
+// it too (gcal.mjs), so a calendar file sent when Google Calendar didn't take a change lines up with it.
+export const uidOf = (req) => `${req.id}@open-house.synergyrealtors.com`;
 
 // RFC 5545 calendar file for an approved request. The UID stays the same for the life of the
 // request; SEQUENCE goes up on every change so calendars update the existing event, and a
@@ -76,7 +80,7 @@ export function ics(req) {
   const guest = (name, email) => `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE;${who(name, email)}`;
   return [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//George & Noonan//Open House//EN", `METHOD:${cancelled ? "CANCEL" : "PUBLISH"}`, "BEGIN:VEVENT",
-    `UID:${req.id}@open-house.synergyrealtors.com`, `SEQUENCE:${req.seq || 0}`, `DTSTAMP:${z(new Date())}`,
+    `UID:${uidOf(req)}`, `SEQUENCE:${req.seq || 0}`, `DTSTAMP:${z(new Date())}`,
     `DTSTART:${z(chicagoToUtc(iso, req.from))}`, `DTEND:${z(chicagoToUtc(iso, req.to))}`,
     `SUMMARY:${esc("Open house: " + place(l))}`, `LOCATION:${esc(`${l.addr}, ${l.city}, TX ${l.zip}`)}`,
     `ORGANIZER;${who(TEAM_CALENDAR.name, TEAM_CALENDAR.email)}`,
@@ -145,14 +149,17 @@ export const sendRequestSent = (req) =>
   });
 
 // Confirmed -> agent, secondary agent + team, with calendar invite and access details. `to` sends it to someone else
-// alone: a secondary agent the team adds after it's approved (setSecondary in actions.mjs).
-export const sendConfirmed = async (req, { to = null } = {}) => {
+// alone: a secondary agent the team adds after it's approved (setSecondary in actions.mjs). `google`: the open house
+// is on the team's Google calendar with the agents as guests (gcal.mjs), so Google sends the invitation and the
+// email carries no calendar file. The emails below that change or cancel the event take the same option.
+export const sendConfirmed = async (req, { to = null, google = false } = {}) => {
   const l = req.listing, d = dayMeta(req.iso), info = await infoOf(req.mls);
   return send({
     to: to || withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Confirmed: open house at ${place(l)}, ${d.label} ${d.date}, ${fmtRange(req.from, req.to)}`,
-    html: compile.requestConfirmed(fields(req, { access_details: info.access || "No access details were provided. Ask the George & Noonan team.", instructions: agentInstructions(info.instr) })),
-    attachments: [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }],
+    html: compile.requestConfirmed(fields(req, { access_details: info.access || "No access details were provided. Ask the George & Noonan team.", instructions: agentInstructions(info.instr),
+      ...(google && { ics_url: "", google_calendar: true }) })),
+    attachments: calendarFile(req, google),
   });
 };
 
@@ -181,32 +188,33 @@ export const sendDeclined = (req) => {
 
 // ---- changes after approval ------------------------------------------------
 const plain = (html) => `<p style="font-family:Arial,sans-serif;font-size:15px;line-height:23px;color:#16202A;">${html}</p>`;
-const icsFile = (req) => [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }];
+// The calendar file, unless Google Calendar already has the change (then undefined: no attachments).
+const calendarFile = (req, google) => (google ? undefined : [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }]);
 const when = (iso, from, to) => { const d = dayMeta(iso); return `${d.label}, ${d.date}, ${fmtRange(from, to)}`; };
 
 // Team changed the time of an approved open house -> agent, secondary agent + team, with an updated calendar invite.
-export const sendUpdated = (req, before, byName) => {
+export const sendUpdated = (req, before, byName, { google = false } = {}) => {
   const l = req.listing, esc = Handlebars.escapeExpression;
   return send({
     to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Updated: open house at ${place(l)}, now ${when(req.iso, req.from, req.to)}`,
     html: plain(`Hi ${esc(firstOf(req.agent.name))}${req.secondary ? ` and ${esc(firstOf(req.secondary.name))}` : ""},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} changed your open house at ${esc(place(l))}.<br><br>
       <b>Was:</b> ${esc(when(before.iso, before.from, before.to))}<br><b>Now:</b> ${esc(when(req.iso, req.from, req.to))}<br><br>
-      The attached calendar invite updates the event on your calendar. Your access details are unchanged; you'll get a reminder the day before. Reply to this email with any questions.`),
-    attachments: icsFile(req),
+      ${google ? "Google Calendar has moved the event on your calendar." : "The attached calendar invite updates the event on your calendar."} Your access details are unchanged; you'll get a reminder the day before. Reply to this email with any questions.`),
+    attachments: calendarFile(req, google),
   });
 };
 
 // Approved open house cancelled by the team (atRequest: because the agent asked) -> agent, secondary agent + team,
 // with a calendar cancellation.
-export const sendCancelled = (req, byName, atRequest) => {
+export const sendCancelled = (req, byName, atRequest, { google = false } = {}) => {
   const l = req.listing, esc = Handlebars.escapeExpression;
   return send({
     to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Cancelled: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: plain(`The open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""} has been cancelled${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ` at ${esc(req.agent.name)}'s request` : ""}.<br><br>
-      The attached file removes it from your calendar. Those hours are open again for other requests.`),
-    attachments: icsFile(req),
+      ${google ? "Google Calendar has taken it off your calendar." : "The attached file removes it from your calendar."} Those hours are open again for other requests.`),
+    attachments: calendarFile(req, google),
   });
 };
 
@@ -220,25 +228,25 @@ const secondaryChange = (old, now) => {
     : ["changed", `changed the secondary agent from ${esc(old.name)} to ${esc(now.name)} on`];
 };
 // -> hosting agent, plus the team calendar, with the calendar invite's updated guests.
-export const sendSecondaryChanged = (req, old, byName) => {
+export const sendSecondaryChanged = (req, old, byName, { google = false } = {}) => {
   const l = req.listing, esc = Handlebars.escapeExpression, [verb, did] = secondaryChange(old, req.secondary);
   return send({
     to: withCalendar([req.agent.email]), replyTo: TEAM_TO()[0],
     subject: `Secondary agent ${verb}: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: plain(`Hi ${esc(firstOf(req.agent.name))},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} ${did} your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}.${req.secondary ? ` ${esc(firstOf(req.secondary.name))} has been sent the confirmation with the access details.` : ""}<br><br>
-      The attached calendar invite updates the event. Reply to this email with any questions.`),
-    attachments: icsFile(req),
+      ${google ? "Google Calendar has updated the event's guests." : "The attached calendar invite updates the event."} Reply to this email with any questions.`),
+    attachments: calendarFile(req, google),
   });
 };
 // -> the secondary agent taken off, with a calendar cancellation for them.
-export const sendSecondaryRemoved = (req, old, byName) => {
+export const sendSecondaryRemoved = (req, old, byName, { google = false } = {}) => {
   const l = req.listing, esc = Handlebars.escapeExpression;
   return send({
     to: old.email, replyTo: TEAM_TO()[0],
     subject: `Update: you're off the open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: plain(`Hi ${esc(firstOf(old.name))},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} took you off the open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} as the secondary agent. ${esc(req.agent.name)} is still hosting it.<br><br>
-      The attached file removes it from your calendar. Reply to this email with any questions.`),
-    attachments: icsFile({ ...req, status: "cancelled", secondary: old }),
+      ${google ? "Google Calendar has taken it off your calendar." : "The attached file removes it from your calendar."} Reply to this email with any questions.`),
+    attachments: calendarFile({ ...req, status: "cancelled", secondary: old }, google),
   });
 };
 
@@ -283,6 +291,21 @@ export const sendTeamAlert = (req, headline, detail) => {
     subject: `Action needed: MLS ${headline} for ${place(l)}`,
     html: plain(`<b>MLS ${esc(headline)}</b> for the open house at ${esc(place(l))} (MLS# ${esc(req.mls)}), ${esc(when(req.iso, req.from, req.to))}, hosted by ${esc(req.agent.name)}.<br><br>
       ${esc(detail || "")}<br><br><a href="${link}">Open the request</a> to see the details and retry.`),
+  });
+};
+
+// The team's Google calendar didn't take a change (gcal.mjs) -> team. `live`: the open house is on (it was being added,
+// moved or its guests changed), so the agents' emails carry the calendar file instead; otherwise it was being removed.
+export const sendCalendarAlert = (req, live, error, calendar) => {
+  const l = req.listing, esc = Handlebars.escapeExpression;
+  const link = `${site(req)}/respond/?id=${req.id}`;
+  return send({
+    to: TEAM_TO(), replyTo: TEAM_TO()[0],
+    subject: `Action needed: calendar not updated for ${place(l)}`,
+    html: plain(`<b>Google Calendar didn't ${live ? "update" : "remove"} the open house</b> at ${esc(place(l))}, ${esc(when(req.iso, req.from, req.to))}, hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""}.<br><br>
+      ${esc(error)}.<br><br>
+      ${live ? `The agents' emails carry a calendar file instead, so they have it on their own calendars. Put it on ${esc(calendar)} by hand.` : `Take it off ${esc(calendar)} by hand.`}
+      Settings &gt; Calendar in the Admin Console checks the connection. <a href="${link}">Open the request</a>.`),
   });
 };
 

@@ -2,6 +2,7 @@ import { json } from "../lib/shared.mjs";
 import { getRequest, saveRequest } from "../lib/requests.mjs";
 import { sendTeamAlert, sendConfirmed } from "../lib/email.mjs";
 import { verify, verifyCallbackToken, applyResult, RESULTS, getInflight, clearInflight, logEvent, saveScreenshot } from "../lib/mls.mjs";
+import { syncCalendar } from "../lib/gcal.mjs";
 
 // POST /api/mls/callback, called by the MLS bot when a job finishes.
 // Body: { request_id, job_id, callback_token, result, message?, screenshot_base64? }
@@ -37,8 +38,9 @@ export default async (req) => {
   if (out.approved) {
     const quiet = r.sendEmails === false;
     await logEvent(r.id, "approved", { note: `On the MLS, so it's approved. ${quiet ? "No emails were sent: email confirmations are off for this one." : `${r.agent.name} was emailed the confirmation.`}` }, r.decidedBy);
+    const cal = await syncCalendar(r, { notify: !quiet, by: r.decidedBy }); // on the team's Google calendar, agents as guests
     if (!quiet) {
-      try { await sendConfirmed(r); }
+      try { await sendConfirmed(r, { google: !!cal?.ok }); }
       catch (e) {
         console.error("email failed", e.message);
         r.confirmEmailFailed = true; await saveRequest(r); // the request page tells the team to let the agent know

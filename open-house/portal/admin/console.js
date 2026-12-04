@@ -2015,6 +2015,11 @@
         <p class="fine" id="textsAbout">Loading…</p>
         <div id="textList"></div>
       </section>
+      <section class="card panel calendar" aria-labelledby="calTitle">
+        <h3 id="calTitle">Calendar</h3>
+        <p class="fine" id="calAbout">Loading…</p>
+        <div id="calMore"></div>
+      </section>
       <section class="card panel logs" aria-labelledby="logsTitle">
         <h3 id="logsTitle">View Logs</h3>
         <p class="fine">Records the platform keeps of what happened.</p>
@@ -2024,6 +2029,7 @@
       </section>`;
     renderEmails();
     renderTexts();
+    renderCalendar();
     let last = r.data, seq = 0;
     const show = (d) => {
       last = d;
@@ -2104,6 +2110,30 @@
       btn.disabled = false;
       if (!res.ok) return toast(res.data.message || "The test texts didn't send.", true);
       toast(`Sent ${res.data.sent} texts to ${res.data.to}.`);
+    };
+  }
+
+  // ---- Settings > Calendar: approved open houses on the team's Google calendar, the agents as guests (gcal.mjs) --
+  async function renderCalendar() {
+    const r = await api("GET", "/api/admin/calendar");
+    if (!$("calMore")) return; // left Settings meanwhile
+    if (!r.ok) { $("calAbout").textContent = "Couldn't load the calendar setting. Reload to try again."; return; }
+    const d = r.data;
+    $("calAbout").innerHTML = !d.on
+      ? `<b>Off.</b> The Confirmed, Updated and Cancelled emails carry a calendar file, which puts the open house on each recipient's own calendar.
+        To put each approved open house on <b>${esc(d.calendar)}</b> with the agents as guests instead, add <code>GOOGLE_CALENDAR_KEY</code> in Netlify (Site configuration &gt; Environment variables) and redeploy.`
+      : !d.keyValid
+        ? `<b>Not working.</b> <code>GOOGLE_CALENDAR_KEY</code> in Netlify isn't a Google service account key. Paste the whole contents of the JSON key file and redeploy. Until then the emails carry a calendar file, and the team is emailed each time.`
+        : `<b>On.</b> Each approved open house goes on <b>${esc(d.calendar)}</b> with the hosting and secondary agents as guests. Google emails them the invitation, and again when the time, the secondary agent or the open house itself changes, so the portal's emails carry no calendar file.
+          The portal signs in as <b>${esc(d.actingAs)}</b> through the service account <code>${esc(d.serviceAccount)}</code> (client ID <code>${esc(d.clientId)}</code>, scope <code>${esc(d.scope)}</code>). If Google turns a change down, the emails carry the calendar file as before and the team is emailed.`;
+    $("calMore").innerHTML = d.on ? `<div class="ttest"><button class="btn ghost small" id="calCheck">Check the connection</button><span class="fine">Signs in to Google and reads the calendar. Nothing is changed.</span></div>` : "";
+    const btn = $("calCheck");
+    if (btn) btn.onclick = async () => {
+      btn.disabled = true;
+      const res = await api("POST", "/api/admin/calendar", { action: "check" });
+      btn.disabled = false;
+      if (!res.ok) return toast(res.data.message || "The check didn't work.", true, 15000); // long enough to read the fix
+      toast(`Connected: ${res.data.name}, with permission to make changes.`);
     };
   }
 

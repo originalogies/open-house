@@ -11,7 +11,7 @@ test("every email previews, and nothing is sent", async () => {
     const { emails } = await emailPreviews("Kelly Cawyer");
     assert.deepEqual([...new Set(emails.map((e) => e.group))],
       ["Request", "Approved", "Denied", "Reminder", "Feedback requested", "Feedback received", "Changes and cancellations", "Alerts for the team"]);
-    assert.equal(emails.length, 16);
+    assert.equal(emails.length, 17);
     for (const e of emails) assert.ok(e.subject && e.html.length > 100 && e.to && e.when, e.key);
     const by = Object.fromEntries(emails.map((e) => [e.key, e]));
     assert.match(by.confirmed.subject, /^Confirmed: open house at /);
@@ -21,6 +21,7 @@ test("every email previews, and nothing is sent", async () => {
     assert.match(by["feedback-remind"].subject, /^Reminder: how did your open house/);
     assert.match(by["secondary-changed"].html, /changed the secondary agent from Robin Sample to Casey Sample/);
     assert.match(by["secondary-removed"].subject, /^Update: you're off the open house at /);
+    assert.match(by["calendar-alert"].subject, /^Action needed: calendar not updated for /);
     // The feedback request and its reminder use template 5, laid out like the Confirmed email: logo, photo, details, button.
     for (const k of ["feedback-ask", "feedback-remind"]) {
       const h = by[k].html;

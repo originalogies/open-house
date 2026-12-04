@@ -30,7 +30,7 @@ Agent: `agent_name`, `agent_first_name`, `agent_phone` (only on older requests; 
 
 Secondary agent: `secondary_name`, `secondary_email` (empty when the request has none; templates 1 to 4 show a Secondary agent row only when it's set). The secondary agent is sent templates 3 and 4, and the Updated and Cancelled emails, with the hosting agent.
 
-Approval: `approve_url`, `decline_url`, `approver_name`, `approved_at`, `ics_url`
+Approval: `approve_url`, `decline_url`, `approver_name`, `approved_at`, `ics_url` (empty when the open house is on the team's Google calendar), `google_calendar` (true then: Google sends the invitation, so the email says so instead of attaching a calendar file)
 
 Feedback (template 5): `feedback_url` (the agent's feedback form for this open house), `is_reminder` (true for the reminder)
 

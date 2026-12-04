@@ -7,6 +7,7 @@ import { mlsOpenHouses, getInfo, saveInfo } from "./listings.mjs";
 import { saveHome, mergeInfo, isMlsNumber } from "./homes.mjs";
 import { dayMeta } from "./week.mjs";
 import { fmtRange, chicagoToUtc } from "./time.mjs";
+import { syncCalendar } from "./gcal.mjs";
 
 // Team approves a pending request: from its request page (POST /api/respond), or as it's added for an agent
 // (team-new-request.mjs, with `all` already read and an `added` note). To approve a home that's on the MLS the
@@ -43,8 +44,9 @@ export async function approveRequest(r, user, { method: how, mlsEntered } = {}, 
   await saveRequest(r); // single use: status is no longer pending
   const entered = !onMls ? "Home isn't on the MLS yet" : wasApproving ? "Entered on the MLS by hand instead of the AI agent" : "Entered on the MLS by hand";
   await logEvent(r.id, "approved", { note: note(quiet ? `${entered}. No emails were sent` : entered) }, user.email);
+  const cal = await syncCalendar(r, { notify: !quiet, by: user.email }); // on the team's Google calendar, agents as guests
   if (quiet) return { status: 200, body: { ok: true, status: r.status } };
-  try { await sendConfirmed(r); }
+  try { await sendConfirmed(r, { google: !!cal?.ok }); }
   catch (e) { console.error("email failed", e.message); return fail(502, "email_failed", "Saved, but the email to the agent failed to send."); }
   return { status: 200, body: { ok: true, status: r.status } };
 }
@@ -67,7 +69,8 @@ export async function cancelRequest(r, user) {
   await saveRequest(r);
   const note = [asked && "At the agent's request", manualMls ? "Remove it from the MLS by hand" : wasApproved ? "Queued MLS cancellation" : "Withdrawn before approval"].filter(Boolean).join(". ");
   await logEvent(r.id, "cancelled", { note }, user.email);
-  try { await (wasApproved ? sendCancelled(r, user.name, asked) : sendWithdrawn(r, user.name, asked)); }
+  const cal = wasApproved ? await syncCalendar(r, { by: user.email }) : null;
+  try { await (wasApproved ? sendCancelled(r, user.name, asked, { google: !!cal?.ok }) : sendWithdrawn(r, user.name, asked)); }
   catch (e) { console.error("email failed", e.message); return { status: 502, error: "email_failed", message: "Cancelled, but the email failed to send." }; }
   return { status: 200, ok: true, manualMls: !!manualMls };
 }
@@ -128,11 +131,14 @@ export async function setSecondary(r, user, input) {
   const what = !old ? `${secondary.name} added` : !secondary ? `${old.name} taken off` : someoneElse ? `${old.name} replaced by ${secondary.name}` : `Name corrected to ${secondary.name}`;
   const why = !someoneElse || r.status === "pending" ? "" : r.sendEmails === false ? ". Nobody was emailed: email confirmations are off" : !emails ? ". Nobody was emailed: the open house has ended" : "";
   await logEvent(r.id, "secondary", { note: what + why }, user.email);
+  // The calendar event's guests follow, even with email confirmations off (then Google emails nobody).
+  const cal = someoneElse && r.status === "approved" ? await syncCalendar(r, { notify: emails, by: user.email }) : null;
   if (!emails) return { status: 200, ok: true };
+  const google = !!cal?.ok;
   try {
-    if (secondary) await sendConfirmed(r, { to: [secondary.email] });
-    if (old) await sendSecondaryRemoved(r, old, user.name);
-    await sendSecondaryChanged(r, old, user.name);
+    if (secondary) await sendConfirmed(r, { to: [secondary.email], google });
+    if (old) await sendSecondaryRemoved(r, old, user.name, { google });
+    await sendSecondaryChanged(r, old, user.name, { google });
   } catch (e) { console.error("email failed", e.message); return { status: 502, error: "email_failed", message: "Saved, but an email failed to send." }; }
   return { status: 200, ok: true };
 }
@@ -171,7 +177,8 @@ export async function changeRequest(r, user, next) {
   else if (r.sync && r.sync.state !== "booking") r.sync.state = "idle"; // MLS change pending
   await saveRequest(r);
   await logEvent(r.id, "changed", { before, after: { iso: r.iso, from: r.from, to: r.to }, note: [manualMls ? "Update the MLS by hand" : "Queued MLS update", warning].filter(Boolean).join(". ") }, user.email);
-  try { await sendUpdated(r, before, user.name); }
+  const cal = await syncCalendar(r, { by: user.email });
+  try { await sendUpdated(r, before, user.name, { google: !!cal?.ok }); }
   catch (e) { console.error("email failed", e.message); return { status: 502, error: "email_failed", message: ["Changed, but the email failed to send.", warning].filter(Boolean).join(" ") }; }
   return { status: 200, ok: true, manualMls, ...(warning && { message: warning }) };
 }
