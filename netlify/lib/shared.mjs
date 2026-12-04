@@ -21,11 +21,14 @@ export const adminEmails = () => parseList(process.env.ADMIN_EMAILS);
 // ---- access rules -------------------------------------------------------
 // Admins (ADMIN_EMAILS) can always sign in. Everyone else must match an
 // allowed email address or an allowed email domain. Nothing configured = nobody.
+// Someone whose access was revoked on the Agents page can't sign in, even at an allowed domain; their open
+// houses, feedback and history stay. Restoring their access lets them back in.
 export function isAllowed(email, access) {
   const e = String(email || "").trim().toLowerCase();
   const at = e.lastIndexOf("@");
   if (at < 1) return false;
   if (adminEmails().includes(e)) return true;
+  if ((access.revoked || []).includes(e)) return false;
   const domain = e.slice(at + 1);
   return access.emails.includes(e) || access.domains.includes(domain);
 }
@@ -45,6 +48,7 @@ async function store() {
 }
 
 // Stored list (managed by admins in the portal) plus the optional env seed lists.
+// The stored blob is { emails, domains, revoked }: revoked holds the people turned away on the Agents page.
 export async function getAccess() {
   const stored = (await (await store()).get("access", { type: "json" }).catch(() => null)) || {};
   const envEmails = parseList(process.env.ALLOWED_EMAILS);
@@ -52,13 +56,19 @@ export async function getAccess() {
   return {
     emails: [...new Set([...(stored.emails || []), ...envEmails])],
     domains: [...new Set([...(stored.domains || []), ...envDomains])],
-    stored: { emails: stored.emails || [], domains: stored.domains || [] },
+    revoked: stored.revoked || [],
+    stored: { emails: stored.emails || [], domains: stored.domains || [], revoked: stored.revoked || [] },
     env: { emails: envEmails, domains: envDomains },
   };
 }
 
-export async function saveAccess({ emails, domains }) {
-  await (await store()).setJSON("access", { emails, domains });
+// Changes only the lists given; the others stay as they are.
+export async function saveAccess(next) {
+  const s = await store();
+  const cur = (await s.get("access", { type: "json" }).catch(() => null)) || {};
+  const merged = { emails: cur.emails || [], domains: cur.domains || [], revoked: cur.revoked || [], ...next };
+  await s.setJSON("access", merged);
+  return merged;
 }
 
 // ---- signed session cookie ----------------------------------------------

@@ -112,6 +112,7 @@
     el.textContent = text; el.className = "show" + (err ? " err" : "");
     toastTimer = setTimeout(() => el.classList.remove("show"), ms || (err ? 5000 : 2600));
   }
+  window.OHToast = toast; // tables.js reports a failed save with it
 
   async function api(method, url, body) {
     const r = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
@@ -207,6 +208,7 @@
     if (!r.ok) { view.innerHTML = '<p class="empty">Could not reach the server.</p>'; return; }
     me = r.data;
     renderNav();
+    OHTables.init(view, me.tables); // resizable and hideable table columns (tables.js)
     if (!me.team) {
       view.innerHTML = `<section class="intro"><div><h1>Team members only</h1><p class="sub">The Admin Console is for the George &amp; Noonan team. You can still request open houses on the <a href="/">agent portal</a>.</p></div></section>`;
       return;
@@ -301,7 +303,7 @@
           `<option value="${k}:${d}" ${k === reqSort && d === reqDir ? "selected" : ""}>${v} ${k === "date" ? (d === "desc" ? "(newest)" : "(oldest)") : d === "asc" ? "(A–Z)" : "(Z–A)"}</option>`)).join("")}</select></label>
         ${iconBtn("csv", "Export CSV", "download")}
       </div>
-      <div class="card table-wrap"><table class="stack reqs"><thead><tr>${th("date", "Open house")}${th("home", "Home")}${th("agent", "Agent")}${th("status", "Status")}<th></th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="card table-wrap"><table class="stack reqs" data-tkey="requests"><thead><tr>${th("date", "Open house")}${th("home", "Home")}${th("agent", "Agent")}${th("status", "Status")}<th></th></tr></thead><tbody id="rows"></tbody></table></div>
       ${pagerHtml("Pages of requests", reqPer)}`;
 
     const refresh = () => { reqPage = 1; saveFilters(); fillRows(); };
@@ -761,7 +763,7 @@
         <span class="spacer"></span>
         ${iconBtn("csv", "Export CSV", "download")}
       </div>` : ""}
-      <div class="card table-wrap"><table class="stack hist"><thead><tr><th>Open house</th><th colspan="2">Home</th><th>Status</th><th>Decided</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="card table-wrap"><table class="stack hist" data-tkey="agent-history"><thead><tr><th>Open house</th><th colspan="2">Home</th><th>Status</th><th>Decided</th></tr></thead><tbody id="rows"></tbody></table></div>
       ${pagerHtml("Pages of open houses", per)}`;
 
     const shown = () => {
@@ -1250,7 +1252,7 @@
         </div>
         <div class="card rp-sent"><span class="fine">General sentiment</span><b>${esc(sentiment(fbs))}</b>${flags ? `<span class="flagged">⚠ ${flags} flagged for the broker</span>` : ""}</div>
         <h2 class="section">Open houses</h2>
-        <div class="card table-wrap rp-flow"><table class="stack rp-table"><thead><tr><th>Date</th><th>Time</th><th>Hosted by</th><th>Groups</th><th>Interest</th><th>Price</th></tr></thead><tbody>
+        <div class="card table-wrap rp-flow"><table class="stack rp-table" data-tkey="report-home"><thead><tr><th>Date</th><th>Time</th><th>Hosted by</th><th>Groups</th><th>Interest</th><th>Price</th></tr></thead><tbody>
           ${ohs.map((o) => `<tr><td data-l="Date"><b>${esc(withYear(o))}</b></td><td data-l="Time">${esc(o.time)}</td><td data-l="Hosted by">${esc(o.agent.name)}${o.secondary ? `<div class="sub">with ${esc(o.secondary.name)}, secondary</div>` : ""}</td>
             ${o.feedback ? `<td data-l="Groups">${o.feedback.visitors}</td><td data-l="Interest">${esc(INTEREST[o.feedback.interest] || "—")}</td><td data-l="Price">${esc(PRICE[o.feedback.price] || "—")}</td>`
               : '<td colspan="3" class="sub" data-l="Feedback">No feedback</td>'}</tr>`).join("") || '<tr><td colspan="6" class="empty">No open houses in this time frame.</td></tr>'}
@@ -1370,7 +1372,7 @@
           <div class="card stat"><b>${reported ? (total("groups") / reported).toFixed(1) : "—"}</b><span>Groups per open house</span></div>
         </div>
         ${chartCard(rows)}
-        <div class="card table-wrap rp-flow"><table class="stack rp-table"><thead><tr><th>${by.label}</th><th>Open houses</th><th>Homes</th><th>Groups attended</th><th>With feedback</th></tr></thead><tbody>
+        <div class="card table-wrap rp-flow"><table class="stack rp-table" data-tkey="report-by"><thead><tr><th>${by.label}</th><th>Open houses</th><th>Homes</th><th>Groups attended</th><th>With feedback</th></tr></thead><tbody>
           ${[...rows].reverse().map((r) => `<tr><td data-l="${by.label}"><b>${esc(r.name)}</b></td><td data-l="Open houses">${r.oh}</td><td data-l="Homes">${r.homes.length}</td>
             <td data-l="Groups attended">${r.fb ? r.groups : "—"}</td><td data-l="With feedback">${r.oh ? `${r.fb} of ${r.oh}` : "—"}</td></tr>`).join("")
             || '<tr><td colspan="5" class="empty">No open houses in this time frame.</td></tr>'}
@@ -1455,9 +1457,9 @@
         </div>
         ${chartCard(rows)}
         ${many ? `<h2 class="section">By agent</h2>
-        <div class="card table-wrap rp-flow"><table class="stack rp-table"><thead><tr><th>Agent</th><th>Open houses</th><th>Homes</th><th>Groups attended</th><th>Feedback left</th></tr></thead><tbody>${perAgent}</tbody></table></div>` : ""}
+        <div class="card table-wrap rp-flow"><table class="stack rp-table" data-tkey="report-agents"><thead><tr><th>Agent</th><th>Open houses</th><th>Homes</th><th>Groups attended</th><th>Feedback left</th></tr></thead><tbody>${perAgent}</tbody></table></div>` : ""}
         <h2 class="section">Open houses</h2>
-        <div class="card table-wrap rp-flow"><table class="stack rp-table"><thead><tr><th>Date</th><th>Time</th><th>Home</th>${many ? "<th>Hosted by</th>" : ""}<th>Groups</th><th>Interest</th><th>Price</th></tr></thead><tbody>
+        <div class="card table-wrap rp-flow"><table class="stack rp-table" data-tkey="report-agent-ohs"><thead><tr><th>Date</th><th>Time</th><th>Home</th>${many ? "<th>Hosted by</th>" : ""}<th>Groups</th><th>Interest</th><th>Price</th></tr></thead><tbody>
           ${ohs.map(({ h, o }) => `<tr><td data-l="Date"><b>${esc(withYear(o))}</b></td><td data-l="Time">${esc(o.time)}</td><td data-l="Home">${esc(place(h))}${!many && o.secondary ? `<div class="sub">${rpAgents.has(o.agent.email.toLowerCase()) ? `With ${esc(o.secondary.name)}, secondary` : `Secondary agent · hosted by ${esc(o.agent.name)}`}</div>` : ""}</td>${many ? `<td data-l="Hosted by">${hostNames(o)}</td>` : ""}
             ${o.feedback ? `<td data-l="Groups">${o.feedback.visitors}</td><td data-l="Interest">${esc(INTEREST[o.feedback.interest] || "—")}</td><td data-l="Price">${esc(PRICE[o.feedback.price] || "—")}</td>`
               : '<td colspan="3" class="sub" data-l="Feedback">No feedback</td>'}</tr>`).join("") || `<tr><td colspan="${many ? 7 : 6}" class="empty">No open houses in this time frame.</td></tr>`}
@@ -1828,75 +1830,186 @@
   }
 
   // ---- Agents --------------------------------------------------------------
+  // Everyone who can sign in, has booked an open house or is on one: their agent status (set by hand: Active, Past
+  // or Not an agent), how they get in, the agreement, listing limit and requests. Revoke turns someone away and
+  // keeps their history; Restore access lets them back in. Filters are kept while the console is open
+  // ("oh.agents"); the list starts at Active agents, so Past agents and people who aren't agents stay out of the way.
+  const AG_STATUS = { active: "Active", past: "Past", not_agent: "Not an agent" };
+  const AG_LAST = { any: "Any time", d30: "Last 30 days", d90: "Last 90 days", y1: "Last 12 months", old: "Over a year ago", never: "Never" };
+  const AG_AGREE = { any: "Any", signed: "Signed", pending: "Started", declined: "Declined", none: "Not signed", exempt: "Not needed (team)" };
+  const AG_ACCESS = { any: "Any", in: "Can sign in", revoked: "Revoked", none: "No access" };
+  const AG_DEFAULT = { status: "active", last: "any", agree: "any", access: "any", q: "" };
+  let agF = { ...AG_DEFAULT };
+  try { agF = { ...AG_DEFAULT, ...JSON.parse(sessionStorage.getItem("oh.agents") || "{}") }; } catch {}
+  const saveAgF = () => { try { sessionStorage.setItem("oh.agents", JSON.stringify(agF)); } catch {} };
+
   async function renderAgents() {
     const [a, g] = await Promise.all([api("GET", "/api/admin/access"), api("GET", "/api/admin/agreements"), loadRequests()]);
     if (!a.ok) { view.innerHTML = '<p class="empty">Only administrators can manage agents.</p>'; return; }
-    let access = a.data;
-    const ag = g.ok && g.data.on ? g.data : null; // the Agreement column shows once the agreement is required
+    let access = { revoked: [], statuses: {}, ...a.data };
+    const ag = g.ok && g.data.on ? g.data : null; // the Agreement column and filter show once the agreement is required
+    if (!ag) agF.agree = "any";
     // Listing limits: the highest list price each agent can book on the portal. Homes over it show there grayed out.
     let limits = access.limits || {};
     const limitText = (n) => (n ? Number(n).toLocaleString("en-US") : "");
     const limitCell = (p) => `<label class="limit"><span aria-hidden="true">$</span><input class="field" inputmode="numeric" autocomplete="off"
       data-limit="${esc(p.email)}" value="${esc(limitText(limits[p.email]))}" placeholder="No limit" aria-label="Listing limit for ${esc(p.name || p.email)}"></label>`;
 
-    const draw = () => {
-      const domainOf = (e) => e.slice(e.lastIndexOf("@") + 1);
-      const allowedDomains = [...new Set([...access.domains, ...access.env.domains])];
-      const roster = new Map();
-      const add = (email, name) => { const k = email.toLowerCase(); if (!roster.has(k)) roster.set(k, { email: k, name: name || "", requests: 0, approved: 0, second: 0, last: 0 }); const p = roster.get(k); if (name && !p.name) p.name = name; return p; };
+    const domainOf = (e) => e.slice(e.lastIndexOf("@") + 1);
+    const isAdmin = (e) => access.admins.includes(e);
+    const isTeam = (e) => (access.team || []).includes(e);
+    const isRevoked = (e) => !isAdmin(e) && access.revoked.includes(e);
+    const allowedDomains = () => [...new Set([...access.domains, ...access.env.domains])];
+    const hasWayIn = (e) => isAdmin(e) || access.emails.includes(e) || access.env.emails.includes(e) || allowedDomains().includes(domainOf(e));
+    const accessOf = (e) => (isRevoked(e) ? "revoked" : hasWayIn(e) ? "in" : "none");
+    const statusOf = (e) => access.statuses[e] || "active";
+    const agreeOf = (e) => {
+      if (ag.exempt.includes(e)) return "exempt";
+      const s = ag.agreements.find((x) => x.email === e)?.status;
+      return ["signed", "pending", "declined"].includes(s) ? s : "none";
+    };
+    const nameOf = (p) => p.name || p.email;
+
+    // Everyone the portal knows about, newest request first.
+    const roster = () => {
+      const all = new Map();
+      const add = (email, name) => { const k = email.toLowerCase(); if (!all.has(k)) all.set(k, { email: k, name: name || "", requests: 0, approved: 0, second: 0, last: 0 }); const p = all.get(k); if (name && !p.name) p.name = name; return p; };
       access.emails.forEach((e) => add(e)); access.env.emails.forEach((e) => add(e));
       access.admins.forEach((e) => add(e)); (access.team || []).forEach((e) => add(e));
+      access.revoked.forEach((e) => add(e));
       requests.forEach((r) => { const p = add(r.agent.email, r.agent.name); p.requests++; if (r.status === "approved") p.approved++; p.last = Math.max(p.last, r.createdAt); });
       // Approved open houses they're the secondary agent on.
       requests.forEach((r) => { if (r.secondary && r.status === "approved") add(r.secondary.email, r.secondary.name).second++; });
       ag?.agreements.forEach((x) => add(x.email, x.name)); // signed in and signed, but hasn't requested yet
+      return [...all.values()].sort((x, y) => (y.last - x.last) || x.email.localeCompare(y.email));
+    };
 
-      const how = (p) => {
-        const tags = [];
-        if (access.admins.includes(p.email)) tags.push('<span class="pill approved">Admin</span>');
-        else if ((access.team || []).includes(p.email)) tags.push('<span class="pill approved">Team</span>');
-        if (access.emails.includes(p.email)) tags.push('<span class="pill">Added here</span>');
-        else if (access.env.emails.includes(p.email)) tags.push('<span class="pill">Set in Netlify</span>');
-        else if (allowedDomains.includes(domainOf(p.email))) tags.push(`<span class="pill">@${esc(domainOf(p.email))}</span>`);
-        if (!tags.length) tags.push('<span class="pill declined">No access</span>');
-        return tags.join(" ");
-      };
-      const people = [...roster.values()].sort((x, y) => (y.last - x.last) || x.email.localeCompare(y.email));
+    const DAY = 86400000;
+    const lastOk = (p) => {
+      const age = Date.now() - p.last;
+      switch (agF.last) {
+        case "d30": return p.last && age <= 30 * DAY;
+        case "d90": return p.last && age <= 90 * DAY;
+        case "y1": return p.last && age <= 365 * DAY;
+        case "old": return p.last && age > 365 * DAY;
+        case "never": return !p.last;
+        default: return true;
+      }
+    };
+    const matches = (p) => {
+      if (agF.status !== "all" && statusOf(p.email) !== agF.status) return false;
+      if (!lastOk(p)) return false;
+      if (ag && agF.agree !== "any" && agreeOf(p.email) !== agF.agree) return false;
+      if (agF.access !== "any" && accessOf(p.email) !== agF.access) return false;
+      const q = agF.q.trim().toLowerCase();
+      return !q || p.email.includes(q) || p.name.toLowerCase().includes(q);
+    };
 
+    const how = (p) => {
+      const tags = [];
+      if (isAdmin(p.email)) tags.push('<span class="pill approved">Admin</span>');
+      else if (isTeam(p.email)) tags.push('<span class="pill approved">Team</span>');
+      if (isRevoked(p.email)) tags.push('<span class="pill declined">Revoked</span>');
+      else if (access.emails.includes(p.email)) tags.push('<span class="pill">Added here</span>');
+      else if (access.env.emails.includes(p.email)) tags.push('<span class="pill">Set in Netlify</span>');
+      else if (allowedDomains().includes(domainOf(p.email))) tags.push(`<span class="pill">@${esc(domainOf(p.email))}</span>`);
+      if (!tags.length) tags.push('<span class="pill declined">No access</span>');
+      return tags.join(" ");
+    };
+    const statusCell = (p) => `<select class="field ag-status" data-status="${esc(p.email)}" aria-label="Agent status for ${esc(nameOf(p))}">${Object.entries(AG_STATUS)
+      .map(([k, v]) => `<option value="${k}" ${k === statusOf(p.email) ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+    // Revoke for anyone who can sign in now, except admins (set in Netlify) and yourself.
+    const actionCell = (p) => isRevoked(p.email) ? `<button class="link" data-restore="${esc(p.email)}" aria-label="Restore access for ${esc(nameOf(p))}">Restore</button>`
+      : accessOf(p.email) === "in" && !isAdmin(p.email) && p.email !== me.email ? `<button class="link danger" data-revoke="${esc(p.email)}" aria-label="Revoke access for ${esc(nameOf(p))}">Revoke</button>` : "";
+
+    const pick = (id, label, opts, val) => `<label class="tb-pick"><span>${label}</span><select class="field" id="${id}">${Object.entries(opts)
+      .map(([k, v]) => `<option value="${k}" ${k === val ? "selected" : ""}>${v}</option>`).join("")}</select></label>`;
+    const cols = ag ? 9 : 8;
+
+    const draw = () => {
       view.innerHTML = `
         <section class="intro"><div><h1>Agents and access</h1></div></section>
         <div class="card panel">
           <h3>Add an agent</h3>
-          <p class="fine">For agents who sign in with an address outside an allowed domain, like a personal Gmail.</p>
+          <p class="fine">For agents who sign in with an address outside an allowed domain, like a personal Gmail. Adding someone whose access was revoked gives it back.</p>
           <form class="addrow" id="addEmail"><input class="field" id="newEmail" type="email" placeholder="agent@example.com" autocomplete="off" aria-label="Agent email"><button class="btn">Add agent</button></form>
         </div>
-        <div class="card table-wrap"><table class="stack"><thead><tr><th>Person</th><th>Access</th>${ag ? "<th>Agreement</th>" : ""}<th>Listing limit</th><th>Requests</th><th>Approved</th><th>Last request</th><th></th></tr></thead>
-          <tbody>${people.map((p) => `<tr>
-            <td data-l="Person">${p.name ? `${agentLink(p.email, p.name)}<div class="sub">${esc(p.email)}</div>` : agentLink(p.email)}</td>
-            <td data-l="Access">${how(p)}</td>
-            ${ag ? `<td data-l="Agreement">${agreementCell(ag, p.email)}</td>` : ""}
-            <td data-l="Listing limit">${limitCell(p)}</td>
-            <td data-l="Requests">${p.requests}</td>
-            <td data-l="Approved">${p.approved}${p.second ? `<div class="sub">+${p.second} as secondary</div>` : ""}</td>
-            <td data-l="Last request">${p.last ? esc(fmtDate(p.last)) : '<span class="sub">—</span>'}</td>
-            <td data-l="">${access.emails.includes(p.email) ? `<button class="link" data-rm="${esc(p.email)}">Remove</button>` : ""}</td>
-          </tr>`).join("") || `<tr><td colspan="${ag ? 8 : 7}" class="empty">No one yet.</td></tr>`}</tbody></table></div>
+        <div class="toolbar ag-filters">
+          ${pick("agStatus", "Status", { all: "All", ...AG_STATUS }, agF.status)}
+          ${pick("agLast", "Last request", AG_LAST, agF.last)}
+          ${ag ? pick("agAgree", "Agreement", AG_AGREE, agF.agree) : ""}
+          ${pick("agAccess", "Access", AG_ACCESS, agF.access)}
+          <input class="field" id="agSearch" type="search" placeholder="Search name or email" value="${esc(agF.q)}" aria-label="Search agents by name or email">
+        </div>
+        <p class="ag-count fine" id="agCount" aria-live="polite"></p>
+        <div class="card table-wrap"><table class="stack" data-tkey="agents"><thead><tr><th>Person</th><th>Agent status</th><th>Access</th>${ag ? "<th>Agreement</th>" : ""}<th>Listing limit</th><th>Requests</th><th>Approved</th><th>Last request</th><th></th></tr></thead>
+          <tbody id="agRows"></tbody></table></div>
         <h2 class="section">Domain access</h2>
         <div class="card panel">
-          <p class="fine" style="margin-top:0">Everyone with an address at these domains can sign in. Subdomains are not included.</p>
+          <p class="fine" style="margin-top:0">Everyone with an address at these domains can sign in, unless their access was revoked above. Subdomains are not included.</p>
           <form class="addrow" id="addDomain"><input class="field" id="newDomain" placeholder="synergyrealtors.com" autocomplete="off" aria-label="Domain"><button class="btn ghost">Add domain</button></form>
           <ul class="taglist">${access.domains.map((d) => `<li>@${esc(d)} <button class="link" data-rmd="${esc(d)}">Remove</button></li>`).join("")}
             ${access.env.domains.filter((d) => !access.domains.includes(d)).map((d) => `<li class="fixed">@${esc(d)} <span class="fine">Set in Netlify</span></li>`).join("")}</ul>
         </div>
-        <p class="fine">Admins and team members are set in Netlify (<code>ADMIN_EMAILS</code>, <code>TEAM_EMAILS</code>).</p>`;
+        <p class="fine">Admins and team members are set in Netlify (<code>ADMIN_EMAILS</code>, <code>TEAM_EMAILS</code>). Admins can't be revoked here.</p>`;
 
-      $("addEmail").onsubmit = (e) => { e.preventDefault(); const v = $("newEmail").value.trim().toLowerCase(); if (v) save({ emails: [...new Set([...access.emails, v])], domains: access.domains }, `Added ${v}.`); };
+      const filt = { agStatus: "status", agLast: "last", agAgree: "agree", agAccess: "access" };
+      Object.entries(filt).forEach(([id, k]) => { const el = $(id); if (el) el.onchange = () => { agF[k] = el.value; saveAgF(); fillRows(); }; });
+      $("agSearch").oninput = (e) => { agF.q = e.target.value; saveAgF(); fillRows(); };
+      $("addEmail").onsubmit = (e) => {
+        e.preventDefault();
+        const v = $("newEmail").value.trim().toLowerCase();
+        // Revoked but still on the list: adding them again restores them.
+        if (access.revoked.includes(v) && access.emails.includes(v)) { $("newEmail").value = ""; return setRevoked({ email: v, name: "" }, false); }
+        if (v) save({ emails: [...new Set([...access.emails, v])], domains: access.domains }, access.revoked.includes(v) ? `Restored access for ${v}.` : `Added ${v}.`);
+      };
       $("addDomain").onsubmit = (e) => { e.preventDefault(); const v = $("newDomain").value.trim().toLowerCase().replace(/^@/, ""); if (v) save({ emails: access.emails, domains: [...new Set([...access.domains, v])] }, `Added @${v}.`); };
-      view.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () =>
-        (await OHDialog.confirm({ title: `Remove ${b.dataset.rm}?`, body: "They lose access right away.", ok: "Remove", danger: true }))
-        && save({ emails: access.emails.filter((x) => x !== b.dataset.rm), domains: access.domains }, `Removed ${b.dataset.rm}.`));
+      view.querySelectorAll("[data-rmd]").forEach((b) => b.onclick = async () =>
+        (await OHDialog.confirm({ title: `Remove @${b.dataset.rmd}?`, body: "Everyone at that domain who isn't listed loses access right away.", ok: "Remove domain", danger: true }))
+        && save({ emails: access.emails, domains: access.domains.filter((x) => x !== b.dataset.rmd) }, `Removed @${b.dataset.rmd}.`));
+      fillRows();
+    };
+
+    // The rows alone, so filtering and typing in the search keep the toolbar (and its focus) in place.
+    const fillRows = () => {
+      const everyone = roster(), shown = everyone.filter(matches);
+      const filtered = Object.keys(AG_DEFAULT).some((k) => agF[k] !== AG_DEFAULT[k]);
+      $("agCount").innerHTML = `Showing ${shown.length} of ${everyone.length} ${everyone.length === 1 ? "person" : "people"}${agF.status === "active" ? " · Active agents only" : ""}`
+        + (filtered ? ' · <button class="link" id="agClear">Reset filters</button>' : "");
+      $("agClear")?.addEventListener("click", () => { agF = { ...AG_DEFAULT }; saveAgF(); draw(); });
+      const body = $("agRows");
+      body.innerHTML = shown.map((p) => `<tr${isRevoked(p.email) ? ' class="revoked"' : ""}>
+          <td data-l="Person">${p.name ? `${agentLink(p.email, p.name)}<div class="sub">${esc(p.email)}</div>` : agentLink(p.email)}</td>
+          <td data-l="Agent status">${statusCell(p)}</td>
+          <td data-l="Access">${how(p)}</td>
+          ${ag ? `<td data-l="Agreement">${agreementCell(ag, p.email)}</td>` : ""}
+          <td data-l="Listing limit">${limitCell(p)}</td>
+          <td data-l="Requests">${p.requests}</td>
+          <td data-l="Approved">${p.approved}${p.second ? `<div class="sub">+${p.second} as secondary</div>` : ""}</td>
+          <td data-l="Last request">${p.last ? esc(fmtDate(p.last)) : '<span class="sub">—</span>'}</td>
+          <td data-l="">${actionCell(p)}</td>
+        </tr>`).join("") || `<tr><td colspan="${cols}" class="empty">${everyone.length ? "No one matches these filters." : "No one yet."}</td></tr>`;
+
+      body.querySelectorAll("[data-status]").forEach((s) => s.onchange = async () => {
+        const email = s.dataset.status, was = statusOf(email), p = everyone.find((x) => x.email === email);
+        s.disabled = true;
+        const r = await api("POST", "/api/admin/access", { action: "status", email, status: s.value });
+        s.disabled = false;
+        if (!r.ok) { s.value = was; return toast("Could not save the status. Try again.", true); }
+        access.statuses = r.data.statuses;
+        const hidden = !matches(p);
+        fillRows();
+        toast(`${nameOf(p)} is now ${AG_STATUS[s.value]}.${hidden ? " They're hidden by the filters above." : ""}`);
+      });
+      body.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
+        const p = everyone.find((x) => x.email === b.dataset.revoke);
+        if (!(await OHDialog.confirm({ title: `Revoke access for ${nameOf(p)}?`, ok: "Revoke access", cancel: "Keep access", danger: true,
+          body: "They're signed out right away and can't sign in again. Their open houses, feedback and history stay, and you can restore their access any time." }))) return;
+        setRevoked(p, true);
+      });
+      body.querySelectorAll("[data-restore]").forEach((b) => b.onclick = () => setRevoked(everyone.find((x) => x.email === b.dataset.restore), false));
       // A limit saves when the field is left or Enter is pressed; it's shown back with commas.
-      view.querySelectorAll("[data-limit]").forEach((f) => {
+      body.querySelectorAll("[data-limit]").forEach((f) => {
         f.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); f.blur(); } };
         f.onchange = async () => {
           const email = f.dataset.limit, was = limits[email] || null;
@@ -1908,15 +2021,20 @@
           toast(r.data.limit ? `${email} can book homes up to ${money(r.data.limit)}.` : `${email} has no listing limit.`);
         };
       });
-      view.querySelectorAll("[data-rmd]").forEach((b) => b.onclick = async () =>
-        (await OHDialog.confirm({ title: `Remove @${b.dataset.rmd}?`, body: "Everyone at that domain who isn't listed loses access right away.", ok: "Remove domain", danger: true }))
-        && save({ emails: access.emails, domains: access.domains.filter((x) => x !== b.dataset.rmd) }, `Removed @${b.dataset.rmd}.`));
     };
 
+    async function setRevoked(p, revoke) {
+      const r = await api("POST", "/api/admin/access", { action: revoke ? "revoke" : "restore", email: p.email });
+      if (!r.ok) return toast(r.data.message || "Could not save. Try again.", true);
+      access.revoked = r.data.revoked;
+      fillRows();
+      toast(revoke ? `Revoked access for ${nameOf(p)}.`
+        : hasWayIn(p.email) ? `${nameOf(p)} can sign in again.` : `Restored ${nameOf(p)}. They still need an allowed email or domain to sign in.`);
+    }
     async function save(next, done) {
       const r = await api("PUT", "/api/admin/access", next);
       if (!r.ok) return toast(r.data.error === "invalid_entry" ? "That doesn't look like a valid entry." : "Could not save. Try again.", true);
-      access = { ...access, ...next }; draw(); toast(done);
+      access = { ...access, ...next, revoked: r.data.revoked || access.revoked }; draw(); toast(done);
     }
     draw();
   }
@@ -1956,7 +2074,7 @@
         <div class="chips" id="siShow" role="group" aria-label="Show">${Object.entries(SIGNIN_SHOW).map(([k, [label]]) => `<button class="chip" data-show="${k}">${label}</button>`).join("")}</div>
         <input class="field" id="siSearch" type="search" placeholder="Search name or email" value="${esc(siSearch)}" aria-label="Search sign-ins">
       </div>
-      <div class="card table-wrap"><table class="stack"><thead><tr><th>When</th><th>Person</th><th>What happened</th><th>Device</th></tr></thead>
+      <div class="card table-wrap"><table class="stack" data-tkey="signins"><thead><tr><th>When</th><th>Person</th><th>What happened</th><th>Device</th></tr></thead>
         <tbody id="siRows"></tbody></table></div>
       ${pagerHtml("Pages of sign-ins", siPer)}`;
     const matches = (e) => { const q = siSearch.trim().toLowerCase(); return !q || `${e.name || ""} ${e.email || ""}`.toLowerCase().includes(q); };
