@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>/* The light or dark look picked from the avatar menu (nav.js), set before the page paints. */try{var t=localStorage.getItem("ohTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <meta name="robots" content="noindex">
 <title>Admin Console | George &amp; Noonan Open Houses</title>
 <link rel="icon" type="image/png" href="/favicon.png?v=2">
@@ -401,6 +402,24 @@ label.opt:has(input:disabled) b{color:var(--muted)}
 /* Agents and settings */
 .panel{padding:18px 20px;margin-bottom:16px}
 .panel h3{margin:0 0 4px;font-size:1.02rem}
+/* Settings: the section menu, down the side on wide screens; on phones a row of buttons like the filter chips. */
+.settings{display:grid;grid-template-columns:240px minmax(0,1fr);gap:28px;align-items:start}
+.setnav{position:sticky;top:16px;display:flex;flex-direction:column;gap:2px}
+.setnav a{display:block;padding:10px 14px;border-radius:10px;color:var(--ink);text-decoration:none}
+.setnav a:hover{background:var(--surface)}
+.setnav a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.setnav a[aria-current="page"]{background:var(--accent-soft)}
+.setnav .sn{display:block;font-weight:600}
+.setnav a[aria-current="page"] .sn{color:var(--accent)}
+.setnav .sa{display:block;font-size:.82rem;line-height:1.35;color:var(--muted);margin-top:2px}
+@media (max-width:860px){
+  .settings{display:block}
+  .setnav{position:static;flex-direction:row;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+  .setnav a{display:flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:99px;background:var(--surface)}
+  .setnav a[aria-current="page"]{background:var(--ink);border-color:var(--ink)}
+  .setnav a[aria-current="page"] .sn{color:var(--bg)}
+  .setnav .sa{display:none}
+}
 /* Settings > Emails: one row per email; opening it shows its details and a preview. */
 .emails .eg{margin:20px 0 6px;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 details.email{border:1px solid var(--line);border-radius:10px;margin-top:8px;background:var(--surface);overflow:hidden}

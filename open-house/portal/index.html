@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>/* The light or dark look picked from the avatar menu (nav.js), set before the page paints. */try{var t=localStorage.getItem("ohTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <title>Open House Requests | Synergy Realty</title>
 <meta name="description" content="Pick a George &amp; Noonan home and request to host its open house this weekend.">
 <!-- Link previews (iMessage, Slack, email): title, description and the 1200×630 photo card og-image.jpg -->
@@ -305,7 +306,8 @@ footer .foot-links a{color:inherit}
 .gate-card p{color:var(--muted);margin:0 0 20px;font-size:.95rem}
 #gBtn{display:flex;justify-content:center;min-height:44px}
 .gate-msg{margin:16px 0 0!important;color:#A12B2B!important}
-@media (prefers-color-scheme: dark){.gate-msg{color:#E58A8A!important}}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .gate-msg{color:#E58A8A!important}}
+:root[data-theme="dark"] .gate-msg{color:#E58A8A!important}
 /* Agents who haven't signed the Support and Referral Agreement (auth.js): its button, and who's signed in. */
 .gate-go{display:block;width:100%;min-height:48px;border:0;border-radius:12px;padding:13px 18px;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:1rem;cursor:pointer}
 .gate-go:disabled{opacity:.6;cursor:progress}

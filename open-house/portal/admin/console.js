@@ -1,5 +1,5 @@
 // Admin Console: one page, six views (Requests, Feedback, Listings, Reporting, Agents, Settings) chosen by the URL hash, plus
-// the sign-in log (#signins), opened from Settings > View Logs.
+// the sign-in log (#signins), opened from Settings > View Logs (#settings/logs).
 // The server checks roles on every API call; hiding tabs here is only for a tidy UI.
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -138,7 +138,7 @@
     document.head.append(s);
   }
 
-  // Top navigation (nav.js): the sections this person can use, the agent portal, and Sign out.
+  // Top navigation (nav.js): the sections this person can use and the agent portal; the avatar's menu has Sign out.
   function renderNav() {
     const sections = !me.team ? [] : [
       { key: "requests", href: "#requests", label: "Requests", count: "pendingCount" },
@@ -1950,7 +1950,7 @@
     if (!r.ok) { view.innerHTML = `<p class="empty">${r.status === 403 ? "Only administrators can see sign-ins." : "Could not load sign-ins."}</p>`; return; }
     const all = r.data.signins;
     view.innerHTML = `
-      <p style="margin:22px 0 0"><a href="#settings">← Settings</a></p>
+      <p style="margin:22px 0 0"><a href="#settings/logs">← Settings</a></p>
       <section class="intro"><div><h1>Sign-ins</h1></div></section>
       <div class="toolbar">
         <div class="chips" id="siShow" role="group" aria-label="Show">${Object.entries(SIGNIN_SHOW).map(([k, [label]]) => `<button class="chip" data-show="${k}">${label}</button>`).join("")}</div>
@@ -1991,45 +1991,50 @@
   }
 
   // ---- Settings ------------------------------------------------------------
-  async function renderSettings() {
-    const r = await api("GET", "/api/admin/settings");
-    if (!r.ok) { view.innerHTML = '<p class="empty">Only administrators can change settings.</p>'; return; }
+  // One section at a time, each at its own link (#settings/emails), picked from the section menu: a list down the
+  // side on wide screens, a row of buttons above the section on phones. #settings opens the first.
+  const SETTINGS = [
+    { key: "requests", label: "Requests", about: "When requests close each week", render: renderCutoff },
+    { key: "emails", label: "Emails", about: "Every email the platform sends", render: renderEmails },
+    { key: "texts", label: "Texts", about: "Texts to agents through Quo", render: renderTexts },
+    { key: "calendar", label: "Calendar", about: "Open houses on Google Calendar", render: renderCalendar },
+    { key: "logs", label: "View Logs", about: "Sign-ins and other records", render: renderLogs },
+  ];
+  // The section the URL names, else the first.
+  const settingsSection = () => { const want = location.hash.slice(1).split("/")[1]; return SETTINGS.find((s) => s.key === want) || SETTINGS[0]; };
+  function renderSettings() {
+    const cur = settingsSection();
+    document.title = `${cur.label} · Settings | ${BASE_TITLE}`;
     view.innerHTML = `
       <section class="intro"><div><h1>Settings</h1></div></section>
-      <div class="card panel">
-        <label class="switch"><input type="checkbox" id="cOn" role="switch"><span><b>Close requests each week</b><br><span class="fine" id="cState"></span></span></label>
-        <div id="cMore">
-          <div class="cut"><span>Close every</span>
-            <select class="field" id="cDay" aria-label="Day of the week">${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select>
-            <span>at</span><input class="field" id="cTime" type="time" step="900" aria-label="Time"><span class="fine">Central time</span></div>
-        </div>
-        <div class="summary" id="cSum"></div>
+      <div class="settings">
+        <nav class="setnav" aria-label="Settings sections">${SETTINGS.map((s) => `
+          <a href="#settings/${s.key}"${s === cur ? ' aria-current="page"' : ""}><span class="sn">${esc(s.label)}</span><span class="sa">${esc(s.about)}</span></a>`).join("")}
+        </nav>
+        <div class="setbody" id="setBody"></div>
+      </div>`;
+    cur.render();
+  }
+  // The section's card goes in the section area; its loader fills it in.
+  const settingsCard = (key, title, about, body) => {
+    $("setBody").innerHTML = `<section class="card panel ${key}" aria-labelledby="${key}Title">
+      <h3 id="${key}Title">${title}</h3><p class="fine" id="${key}About">${about}</p>${body}</section>`;
+  };
+
+  // ---- Settings > Requests: the weekly close --------------------------------------------------------------
+  async function renderCutoff() {
+    $("setBody").innerHTML = '<p class="fine">Loading…</p>';
+    const r = await api("GET", "/api/admin/settings");
+    if (!$("setBody") || settingsSection().key !== "requests" || !location.hash.startsWith("#settings")) return; // left this section meanwhile
+    if (!r.ok) { $("setBody").innerHTML = '<p class="empty">Only administrators can change settings.</p>'; return; }
+    settingsCard("cutoff", "Requests", "When agents can request open houses for the coming weekend.", `
+      <label class="switch"><input type="checkbox" id="cOn" role="switch"><span><b>Close requests each week</b><br><span class="fine" id="cState"></span></span></label>
+      <div id="cMore">
+        <div class="cut"><span>Close every</span>
+          <select class="field" id="cDay" aria-label="Day of the week">${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select>
+          <span>at</span><input class="field" id="cTime" type="time" step="900" aria-label="Time"><span class="fine">Central time</span></div>
       </div>
-      <section class="card panel emails" aria-labelledby="emailsTitle">
-        <h3 id="emailsTitle">Emails</h3>
-        <p class="fine" id="emailsAbout">Every email the Open House platform sends.</p>
-        <div id="emailList"><p class="fine">Loading…</p></div>
-      </section>
-      <section class="card panel texts" aria-labelledby="textsTitle">
-        <h3 id="textsTitle">Texts</h3>
-        <p class="fine" id="textsAbout">Loading…</p>
-        <div id="textList"></div>
-      </section>
-      <section class="card panel calendar" aria-labelledby="calTitle">
-        <h3 id="calTitle">Calendar</h3>
-        <p class="fine" id="calAbout">Loading…</p>
-        <div id="calMore"></div>
-      </section>
-      <section class="card panel logs" aria-labelledby="logsTitle">
-        <h3 id="logsTitle">View Logs</h3>
-        <p class="fine">Records the platform keeps of what happened.</p>
-        <a class="logrow" href="#signins"><span><span class="en">Sign-ins</span>
-          <span class="ew">Who signed in, who was turned away and who signed out, with the device they used. Kept for a year.</span></span>
-          <span class="ev" aria-hidden="true"></span></a>
-      </section>`;
-    renderEmails();
-    renderTexts();
-    renderCalendar();
+      <div class="summary" id="cSum"></div>`);
     let last = r.data, seq = 0;
     const show = (d) => {
       last = d;
@@ -2051,10 +2056,19 @@
     show(last);
   }
 
+  // ---- Settings > View Logs: the records the platform keeps, each opening its own page --------------------------
+  function renderLogs() {
+    settingsCard("logs", "View Logs", "Records the platform keeps of what happened.", `
+      <a class="logrow" href="#signins"><span><span class="en">Sign-ins</span>
+        <span class="ew">Who signed in, who was turned away and who signed out, with the device they used. Kept for a year.</span></span>
+        <span class="ev" aria-hidden="true"></span></a>`);
+  }
+
   // ---- Settings > Emails: every email the platform sends, previewed with a sample open house --------------
   // Each opens to its recipients, subject, attachments and the email itself, drawn in a frame that runs no scripts.
   // Links in a preview don't open: they'd point at a sample request that doesn't exist.
   async function renderEmails() {
+    settingsCard("emails", "Emails", "Every email the Open House platform sends.", '<div id="emailList"><p class="fine">Loading…</p></div>');
     const r = await api("GET", "/api/admin/emails");
     if (!$("emailList")) return; // left Settings meanwhile
     if (!r.ok) { $("emailList").innerHTML = '<p class="fine">Couldn\'t load the email previews. Reload to try again.</p>'; return; }
@@ -2091,6 +2105,7 @@
 
   // ---- Settings > Texts: the texts the agent gets with some emails, sent through Quo -------------------------
   async function renderTexts() {
+    settingsCard("texts", "Texts", "Loading…", '<div id="textList"></div>');
     const r = await api("GET", "/api/admin/texts");
     if (!$("textList")) return; // left Settings meanwhile
     if (!r.ok) { $("textsAbout").textContent = "Couldn't load the texts. Reload to try again."; return; }
@@ -2115,11 +2130,12 @@
 
   // ---- Settings > Calendar: approved open houses on the team's Google calendar, the agents as guests (gcal.mjs) --
   async function renderCalendar() {
+    settingsCard("calendar", "Calendar", "Loading…", '<div id="calMore"></div>');
     const r = await api("GET", "/api/admin/calendar");
     if (!$("calMore")) return; // left Settings meanwhile
-    if (!r.ok) { $("calAbout").textContent = "Couldn't load the calendar setting. Reload to try again."; return; }
+    if (!r.ok) { $("calendarAbout").textContent = "Couldn't load the calendar setting. Reload to try again."; return; }
     const d = r.data;
-    $("calAbout").innerHTML = !d.on
+    $("calendarAbout").innerHTML = !d.on
       ? `<b>Off.</b> The Confirmed, Updated and Cancelled emails carry a calendar file, which puts the open house on each recipient's own calendar.
         To put each approved open house on <b>${esc(d.calendar)}</b> with the agents as guests instead, add <code>GOOGLE_CALENDAR_KEY</code> in Netlify (Site configuration &gt; Environment variables) and redeploy.`
       : !d.keyValid

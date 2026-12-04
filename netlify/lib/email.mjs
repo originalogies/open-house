@@ -305,7 +305,7 @@ export const sendCalendarAlert = (req, live, error, calendar) => {
     html: plain(`<b>Google Calendar didn't ${live ? "update" : "remove"} the open house</b> at ${esc(place(l))}, ${esc(when(req.iso, req.from, req.to))}, hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""}.<br><br>
       ${esc(error)}.<br><br>
       ${live ? `The agents' emails carry a calendar file instead, so they have it on their own calendars. Put it on ${esc(calendar)} by hand.` : `Take it off ${esc(calendar)} by hand.`}
-      Settings &gt; Calendar in the Admin Console checks the connection. <a href="${link}">Open the request</a>.`),
+      <a href="${site(req)}/admin/#settings/calendar">Settings &gt; Calendar</a> in the Admin Console checks the connection. <a href="${link}">Open the request</a>.`),
   });
 };
 

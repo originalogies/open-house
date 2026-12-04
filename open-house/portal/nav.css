@@ -1,6 +1,7 @@
 /* Top navigation bar (nav.js), shared by the agent portal and the Admin Console: logo and page
-   name, links, and who's signed in. Up to 900px wide the links and account fold into a hamburger menu
-   that slides open and closed. Uses each page's color variables. */
+   name, links, and a round avatar that opens the account menu (name, email, Light / Dark / Auto, Sign out). Wider than 900px
+   it's all on one line. Up to 900px wide the links fold into a hamburger menu that slides open and
+   closed, next to the avatar. Uses each page's color variables. */
 .topnav{background:var(--surface);border-bottom:1px solid var(--line);position:relative;z-index:20}
 .topnav-bar{display:flex;align-items:center;flex-wrap:wrap;gap:0 32px;min-height:76px}
 .topnav-brand{display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 0;text-decoration:none;color:var(--ink);flex-shrink:0}
@@ -22,31 +23,59 @@
 .topnav-links a[aria-current="page"]{color:var(--ink)}
 .topnav-links a[aria-current="page"]::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--accent)}
 .topnav-count{background:var(--brass);color:#fff;font-size:.72rem;font-weight:700;line-height:1.5;border-radius:99px;padding:1px 7px;min-width:20px;text-align:center}
-.topnav-user{display:flex;align-items:center;gap:16px;font-size:.88rem;color:var(--muted);white-space:nowrap}
-.topnav-user strong{color:var(--ink);font-weight:600}
-.topnav-signout{background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;color:var(--ink);font:inherit;font-size:.85rem;font-weight:600;cursor:pointer}
-.topnav-signout:hover{border-color:var(--muted)}
 .topnav-toggle{display:none}
 
-/* Just above the menu's breakpoint the Admin Console's links sit closer together, so they all fit on one line. */
-@media (min-width:901px) and (max-width:1100px){.topnav-links a{padding:0 7px}.topnav-menu-inner{gap:14px}}
+/* The avatar and its account menu, at the right end of the bar. */
+.topnav-account{position:relative;flex-shrink:0}
+.topnav-avatar{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:var(--accent);color:var(--accent-ink);font:inherit;font-size:.88rem;font-weight:700;letter-spacing:.03em;cursor:pointer;transition:box-shadow .15s ease}
+.topnav-avatar:hover,.topnav-avatar[aria-expanded="true"]{box-shadow:0 0 0 4px var(--accent-soft)}
+.topnav-avatar:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:50%}
+.topnav-popover{position:absolute;right:0;top:calc(100% + 12px);z-index:30;width:max-content;min-width:240px;max-width:min(320px,calc(100vw - 32px));padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 36px rgba(0,0,0,.14);animation:topnav-pop .16s ease}
+@keyframes topnav-pop{from{opacity:0;transform:translateY(-4px)}}
+.topnav-who{margin:0 0 14px;line-height:1.35}
+.topnav-who strong{display:block;font-weight:600;color:var(--ink)}
+.topnav-who span{display:block;margin-top:2px;font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}
+/* Appearance: Light, Dark or Auto, as one row of three buttons (radio buttons underneath, so arrow keys work). */
+.topnav-theme{margin:0 0 14px;padding:0;border:0;min-width:0}
+.topnav-theme legend{padding:0;margin:0 0 8px;font-size:.74rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.topnav-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.topnav-seg label{position:relative;display:block}
+.topnav-seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.topnav-seg span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border-radius:9px;font-size:.8rem;font-weight:600;color:var(--muted);transition:background .15s ease,color .15s ease}
+.topnav-seg svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.topnav-seg label:hover span{color:var(--ink)}
+.topnav-seg input:checked + span{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.14)}
+.topnav-seg input:focus-visible + span{outline:3px solid var(--accent);outline-offset:1px}
+.topnav-theme-note{margin:8px 0 0;font-size:.8rem;line-height:1.35;color:var(--danger)}
+.topnav-theme-note:empty{display:none}
+.topnav-signout{display:block;width:100%;min-height:44px;background:none;border:1px solid var(--line);border-radius:10px;padding:0 14px;color:var(--ink);font:inherit;font-size:.92rem;font-weight:600;cursor:pointer}
+.topnav-signout:hover{border-color:var(--muted)}
+.topnav-signout:disabled{opacity:.6;cursor:default}
+
+/* Wide screens: logo, links and avatar stay on one line. */
+@media (min-width:901px){.topnav-bar{flex-wrap:nowrap}}
+
+/* Just above the menu's breakpoint the logo is a little smaller and the Admin Console's links sit closer
+   together, so they all fit on the logo's line. */
+@media (min-width:901px) and (max-width:1100px){.topnav-bar{gap:0 20px}.topnav-brand img{width:150px}.topnav-links a{padding:0 5px}.topnav-links a[aria-current="page"]::after{left:5px;right:5px}}
 @media (max-width:900px){
   .topnav-bar{min-height:64px;gap:0}
   .topnav-brand img{width:140px}
-  .topnav-toggle{display:inline-flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;width:44px;height:44px;margin-left:auto;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
+  .topnav-account{order:1;margin-left:auto}
+  .topnav-avatar{width:44px;height:44px}
+  .topnav-toggle{order:2;display:inline-flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;width:44px;height:44px;margin-left:auto;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
+  .topnav-account + .topnav-toggle{margin-left:10px}
   .topnav-toggle span{display:block;width:20px;height:2px;border-radius:2px;background:var(--ink);transition:transform .25s ease,opacity .2s ease}
   .topnav.open .topnav-toggle span:nth-child(1){transform:translateY(7px) rotate(45deg)}
   .topnav.open .topnav-toggle span:nth-child(2){opacity:0}
   .topnav.open .topnav-toggle span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
   /* The menu grows from zero height to its content, so it slides rather than jumps. Hidden menus
      can't be tabbed into. */
-  .topnav-menu{flex-basis:100%;display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .28s ease,opacity .2s ease,visibility 0s linear .28s}
+  .topnav-menu{order:3;flex-basis:100%;display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .28s ease,opacity .2s ease,visibility 0s linear .28s}
   .topnav.open .topnav-menu{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows .28s ease,opacity .2s ease,visibility 0s}
   .topnav-menu-inner{min-height:0;overflow:hidden;flex-direction:column;gap:0}
   .topnav-links{flex-direction:column;gap:0}
   .topnav-links a{padding:14px 2px 14px 14px;border-top:1px solid var(--line)}
   .topnav-links a[aria-current="page"]::after{left:0;right:auto;top:10px;bottom:10px;width:3px;height:auto;border-radius:3px}
-  .topnav-user{justify-content:space-between;gap:12px;padding:14px 2px 18px 14px;border-top:1px solid var(--line)}
-  .topnav-user span{white-space:normal}
 }
-@media (prefers-reduced-motion: reduce){.topnav-menu,.topnav.open .topnav-menu,.topnav-toggle span{transition:none}}
+@media (prefers-reduced-motion: reduce){.topnav-menu,.topnav.open .topnav-menu,.topnav-toggle span,.topnav-avatar,.topnav-seg span{transition:none}.topnav-popover{animation:none}}
