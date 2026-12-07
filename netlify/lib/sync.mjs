@@ -37,38 +37,57 @@ export async function runSync({ timeoutMs } = {}) {
     .filter((x) => x.d)
     .sort((a, b) => chicagoToUtc(a.r.iso, a.r.from) - chicagoToUtc(b.r.iso, b.r.from));
   if (!due.length) return;
-  const { r, d } = due[0];
+  const { d } = due[0];
 
   // 3. Take the one job slot, then record the job before sending, so a fast callback finds it.
   // Blobs has no compare-and-set, so read the slot back: if a run that started at the same moment
   // (the minute's run and a Start press) wrote after us, that run sends and this one stops.
   const jobId = `job_${crypto.randomBytes(8).toString("hex")}`;
-  await setInflight({ requestId: r.id, jobId, sentAt: now });
+  await setInflight({ requestId: due[0].r.id, jobId, sentAt: now });
   if ((await getInflight())?.jobId !== jobId) return;
+  // The list above may be seconds old: read the request again, and if the team changed or cancelled
+  // it since, it needs a different job, which the next run sends.
+  const r = await getRequest(due[0].r.id);
+  if (needsDispatch(r || {}, now)?.key !== d.key) { await clearInflight(); return; }
   r.sync = { ...(r.sync || {}), state: "booking", job: { id: jobId, action: d.action, key: d.key, from: d.from, to: d.to, sentAt: now, done: false } };
   await saveRequest(r);
 
   const payload = buildPayload(r, d, jobId);
   try {
     const { runId } = await postWebhook(payload, now, timeoutMs);
-    r.sync.delivery = null;
-    if (runId) r.sync.job.runId = runId; // the Cursor run working on it, for looking it up there
-    await saveRequest(r);
+    await updateJob(r.id, jobId, (x) => {
+      x.sync.delivery = null;
+      if (runId) x.sync.job.runId = runId; // the Cursor run working on it, for looking it up there
+    });
     await logEvent(r.id, "mls_job_sent", { jobId, runId, action: d.action, dryRun: payload.dry_run,
       note: `${d.action}${payload.dry_run ? " (dry run)" : ""} sent to the AI agent${runId ? ` (Cursor run ${runId})` : ""}` });
   } catch (e) {
     // Delivery failed: nothing reached the bot, so it is safe to send again later.
-    const attempts = (r.sync.delivery?.key === d.key ? r.sync.delivery.attempts : 0) + 1;
-    r.sync.delivery = { key: d.key, attempts, nextTryAt: now + deliveryBackoff(attempts) };
-    if (attempts >= MAX_DELIVERY) {
-      Object.assign(r.sync.job, { done: true, finishedAt: now, result: "delivery_failed" });
-      r.sync.state = "failed"; r.sync.message = `Could not reach the AI agent after ${attempts} tries: ${e.message}`;
-    } else {
-      r.sync.job = null; r.sync.state = "idle";
-    }
-    await saveRequest(r);
+    let attempts = 0;
+    const saved = await updateJob(r.id, jobId, (x) => {
+      if (x.sync.job.done) return false; // the bot called back after all
+      attempts = (x.sync.delivery?.key === d.key ? x.sync.delivery.attempts : 0) + 1;
+      x.sync.delivery = { key: d.key, attempts, nextTryAt: now + deliveryBackoff(attempts) };
+      if (attempts >= MAX_DELIVERY) {
+        Object.assign(x.sync.job, { done: true, finishedAt: now, result: "delivery_failed" });
+        x.sync.state = "failed"; x.sync.message = `Could not reach the AI agent after ${attempts} tries: ${e.message}`;
+      } else {
+        x.sync.job = null; x.sync.state = "idle";
+      }
+    });
     await clearInflight();
+    if (!saved) return;
     await logEvent(r.id, "mls_delivery_failed", { attempts, note: e.message.slice(0, 300) });
-    if (attempts >= MAX_DELIVERY) await sendTeamAlert(r, "bot unreachable", r.sync.message).catch((x) => console.error("alert failed", x.message));
+    if (attempts >= MAX_DELIVERY) await sendTeamAlert(saved, "bot unreachable", saved.sync.message).catch((x) => console.error("alert failed", x.message));
   }
+}
+
+// Changes this run's job on the request as it is saved now, not on the copy read before the webhook call:
+// the team may have changed the request while the call was out, or the bot may already have called back
+// (mls-callback). Nothing is saved if the request no longer carries this job, or if `change` returns false.
+async function updateJob(id, jobId, change) {
+  const r = await getRequest(id);
+  if (r?.sync?.job?.id !== jobId || change(r) === false) return null;
+  await saveRequest(r);
+  return r;
 }

@@ -17,6 +17,12 @@ import { syncCalendar } from "./gcal.mjs";
 // isn't on the MLS yet has nothing to enter. Returns { status, body } for the response.
 export async function approveRequest(r, user, { method: how, mlsEntered } = {}, { all = null, added = "" } = {}) {
   const fail = (status, error, message) => ({ status, body: { error, message } });
+  // An open house that has started can't be approved: its Confirmed email and invite would come too late. One already
+  // being approved with the AI agent can still be finished by hand until it ends, if the AI agent couldn't enter it.
+  const now = Date.now();
+  if (r.approving ? now >= endMs(r) : now >= chicagoToUtc(r.iso, r.from).getTime()) {
+    return fail(409, "passed", r.approving ? "This open house has already ended." : "This open house has already started, so it can't be approved.");
+  }
   const onMls = isMlsNumber(r.mls);
   const method = how === "agent" ? "agent" : how === "manual" || mlsEntered === true ? "manual" : null;
   if (onMls && !method) return fail(400, "method_required", "Choose how this open house goes on the MLS first.");

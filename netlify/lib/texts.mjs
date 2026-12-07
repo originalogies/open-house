@@ -41,9 +41,11 @@ const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
 // exactly one agent has it (an agent may sign in with an email the roster doesn't list).
 export function rosterMatch(roster, who) {
   const email = String(who?.email || "").trim().toLowerCase();
-  const byEmail = roster.agents.find((a) => a.emails.includes(email));
+  // The roster is kept by hand, so an entry may have no emails list, or emails in another case.
+  const agents = roster?.agents || [];
+  const byEmail = email && agents.find((a) => (a.emails || []).some((e) => String(e).trim().toLowerCase() === email));
   if (byEmail) return byEmail;
-  const named = roster.agents.filter((a) => norm(a.name) && norm(a.name) === norm(who?.name));
+  const named = agents.filter((a) => norm(a.name) && norm(a.name) === norm(who?.name));
   return named.length === 1 ? named[0] : null;
 }
 export const phoneFor = async (who) => rosterMatch(await getRoster(), who)?.phone || null;

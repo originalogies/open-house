@@ -528,8 +528,8 @@ function renderGrid(){
     b.innerHTML = `<div class="photo"><img loading="lazy"><div class="fallback"></div>
         <div class="tl">${flag ? `<span class="flag">${flag}</span>` : ""}${h.vacant?`<span class="vac tip">Vacant <i class="tip-i">i</i><span class="tip-text">${VACANT_TIP}</span></span>`:""}</div>${h.priority?'<span class="pri-badge">★ Priority</span>':""}${locked ? `<span class="lock-note" aria-hidden="true">${LOCK_ICON}<span>${esc(LOCKED_MSG)}</span></span>` : ""}</div>
       <div class="meta">
-        <div class="addr">${h.addr}</div>
-        <div class="city">${h.city}, TX ${h.zip}</div>
+        <div class="addr">${esc(h.addr)}</div>
+        <div class="city">${esc(h.city)}, TX ${esc(h.zip)}</div>
         <div class="numbers"><span class="price">${money(h.price)}</span><span class="facts">${specsOf(h)}</span></div>
       </div>`;
     imgEl(h, b.querySelector("img"), b);
@@ -541,6 +541,13 @@ function renderGrid(){
 
 // The first load is asked for right away, alongside the sign-in check, instead of after it.
 let firstLoad = fetch("/api/listings").catch(() => null);
+// Reloads the homes and keeps the open one open. Found by its MLS number, since the list comes back re-sorted (a
+// home that just filled up moves to the end with the locked ones); the old copy stays if it has left the list.
+async function reloadHomes(){
+  const mls = cur && cur.mls;
+  await loadListings();
+  if(mls) cur = homes.find(h => h.mls === mls) || cur;
+}
 async function loadListings(){
   const r = await (firstLoad || fetch("/api/listings").catch(() => null)); firstLoad = null;
   if(!r || !r.ok){ grid.innerHTML = '<p class="empty">Could not load homes. Refresh to try again.</p>'; return null; }
@@ -603,9 +610,7 @@ async function askToCancel(id, what, showError){
   const d = r ? await r.json().catch(()=>({})) : {};
   if(!r || (!r.ok && r.status!==502)){ showError(d.message || "Could not send your request. Try again."); return false; }
   if(r.status===502) await OHDialog.alert({ title: "Request saved", body: d.message });
-  const idx = cur ? homes.indexOf(cur) : -1;
-  await loadListings();
-  if(idx >= 0) cur = homes[idx];
+  await reloadHomes();
   return true;
 }
 
@@ -901,8 +906,7 @@ $("submit").onclick=async ()=>{
     body:JSON.stringify({mls:cur.mls,day,from:sel.from,to:sel.to,notes:$("notes").value,secondary:co ? {email:co.email} : null})}).catch(()=>null);
   const d = r ? await r.json().catch(()=>({})) : {};
   if(!r || (!r.ok && r.status!==502)){ err.textContent = d.message || "Could not send the request. Try again."; err.hidden=false; update(); return; }
-  const idx = homes.indexOf(cur);
-  await loadListings(); cur = homes[idx];
+  await reloadHomes();
   if(r.status===502){ err.textContent = d.message; }
   showStatus();
   $("sheet").scrollTo({top:0,behavior:"smooth"});

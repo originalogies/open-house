@@ -1060,7 +1060,9 @@
       if (cancel) {
         const form = formFor(cancel), mine = form.added || [];
         form.previousElementSibling.hidden = false; form.remove();
-        for (const p of mine) api("POST", "/api/team/feedback", { id: form.dataset.id, action: "unphoto", photo: p }); // photos added here, then cancelled
+        // Photos added here, then cancelled. Removed one at a time: each removal saves the request's photo list, so
+        // removals sent together would each save over the others and leave photos listed whose files are gone.
+        (async () => { for (const p of mine) await api("POST", "/api/team/feedback", { id: form.dataset.id, action: "unphoto", photo: p }); })();
         return;
       }
       const unph = e.target.closest("[data-unph]");
