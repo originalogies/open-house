@@ -263,12 +263,19 @@
   // The time frame as [first, last] open house dates ("" = open-ended). Weeks run Monday to Sunday,
   // so "This week" holds this weekend's open houses.
   const shiftIso = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  // The Feedback tab uses the same time frames, by the day the feedback came in.
+  // The Feedback tab uses the same time frames, by the day the feedback came in. Reporting adds the week, month and
+  // year before this one (REPORT_RANGES).
   function rangeBounds(range = reqRange, from = reqFrom, to = reqTo) {
     const t = todayIso(), [y, m] = t.split("-").map(Number);
-    if (range === "week") { const mon = shiftIso(t, -((new Date(`${t}T12:00:00Z`).getUTCDay() + 6) % 7)); return [mon, shiftIso(mon, 6)]; }
-    if (range === "month") return [t.slice(0, 8) + "01", new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)];
+    const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+    if (range === "week" || range === "lastWeek") {
+      const mon = shiftIso(t, -((new Date(`${t}T12:00:00Z`).getUTCDay() + 6) % 7) - (range === "lastWeek" ? 7 : 0));
+      return [mon, shiftIso(mon, 6)];
+    }
+    if (range === "month") return [t.slice(0, 8) + "01", day(Date.UTC(y, m, 0))];
+    if (range === "lastMonth") return [day(Date.UTC(y, m - 2, 1)), day(Date.UTC(y, m - 1, 0))];
     if (range === "year") return [`${y}-01-01`, `${y}-12-31`];
+    if (range === "lastYear") return [`${y - 1}-01-01`, `${y - 1}-12-31`];
     if (range === "custom") return from && to && from > to ? [to, from] : [from, to];
     return ["", ""];
   }
@@ -1145,6 +1152,8 @@
   // (#reporting/agent/<emails>): one or more agents' open houses and feedback (reportByAgent).
   // Each prints (or saves as a PDF) under a George & Noonan header, and the page's title names the report, the home
   // and the time frame, so the saved PDF and the CSV export are named after them.
+  // Time frames: the Requests ones plus the week, month and year before this one.
+  const REPORT_RANGES = { week: "This week", lastWeek: "Last week", month: "This month", lastMonth: "Last month", year: "This year", lastYear: "Last year", all: "All time", custom: "Custom range" };
   let rpRange = "all", rpFrom = "", rpTo = "", rpBy = "week", rpLeftOut = null;
   // How keen guests were, on average: Lots 2, Some 1, Little 0.
   const INTEREST_SCORE = { lots: 2, some: 1, little: 0 };
@@ -1164,7 +1173,7 @@
   function frameText(isos) {
     const [a, b] = rpFrame(), sorted = [...isos].sort();
     const dates = a && b ? `${fmtIso(a)} – ${fmtIso(b)}` : a ? `from ${fmtIso(a)}` : b ? `through ${fmtIso(b)}` : sorted.length ? `${fmtIso(sorted[0])} – ${fmtIso(sorted.at(-1))}` : "";
-    return rpRange === "custom" ? dates || "All time" : `${RANGES[rpRange]}${dates ? ` (${dates})` : ""}`;
+    return rpRange === "custom" ? dates || "All time" : `${REPORT_RANGES[rpRange]}${dates ? ` (${dates})` : ""}`;
   }
   const BASE_TITLE = document.title;
   const fileSafe = (s) => s.replace(/[\/\\:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
@@ -1179,7 +1188,7 @@
           ${sub ? `<p class="sub">${sub}</p>` : ""}
           <dl class="rp-meta"><div><dt>Time frame</dt><dd>${esc(frame)}</dd></div><div><dt>Prepared</dt><dd>${esc(fmtIso(todayIso()))}</dd></div></dl>
         </header>`;
-  const timeframePicker = () => `<select class="field tf-inline" id="rpRange" aria-label="Time frame (by open house date)">${Object.entries(RANGES).map(([k, v]) => `<option value="${k}" ${k === rpRange ? "selected" : ""}>${v}</option>`).join("")}</select>
+  const timeframePicker = () => `<select class="field tf-inline" id="rpRange" aria-label="Time frame (by open house date)">${Object.entries(REPORT_RANGES).map(([k, v]) => `<option value="${k}" ${k === rpRange ? "selected" : ""}>${v}</option>`).join("")}</select>
         <span class="tf-dates" id="rpCustom" ${rpRange === "custom" ? "" : "hidden"}>
           <input class="field" type="date" id="rpFrom" value="${esc(rpFrom)}" aria-label="From">
           <input class="field" type="date" id="rpTo" value="${esc(rpTo)}" aria-label="To">
