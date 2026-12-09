@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { chicagoNow, chicagoToUtc } from "./time.mjs";
+import { chicagoNow, chicagoToUtc, addDays } from "./time.mjs";
 import { listHomes, asListing, linkSuggestions, photoUrl, addressKey } from "./homes.mjs";
 import { readAll } from "./readall.mjs";
 
@@ -22,21 +22,86 @@ const NOT_RESIDENTIAL = /land|lot|farm|ranch|acre|commercial/i;
 let cache = { at: 0, data: null };
 let freshness = { at: 0, stamp: null };
 
-// Active residential sale listings for the two agents (land and commercial excluded).
-async function fetchRaw() {
-  if (cache.data && Date.now() - cache.at < 5 * 60 * 1000) return cache.data;
+// Every page of a Repliers search (up to 500 listings).
+async function allPages(base) {
   const all = [];
   for (let page = 1; page <= 5; page++) {
-    const q = new URLSearchParams({ status: "A", type: "sale", resultsPerPage: "100", pageNum: String(page) });
-    for (const id of BOARD_AGENT_IDS) q.append("agent", id);
+    const q = new URLSearchParams(base);
+    q.set("pageNum", String(page));
     const d = await repliers(q);
     all.push(...(d.listings || []));
     if (page >= (d.numPages || 1)) break;
   }
+  return all;
+}
+
+// Active residential sale listings for the two agents (land and commercial excluded).
+// Each one's standardStatus is read with a separate search for just that field: on Dec 7 2026 Repliers' full record
+// for 510 Bandit Trail still said "Active" hours after the MLS took it off, while the field on its own said
+// "Canceled" (every other listing read the same both ways). Without that search, the full record's value stands.
+async function fetchRaw() {
+  if (cache.data && Date.now() - cache.at < 5 * 60 * 1000) return cache.data;
+  const base = new URLSearchParams({ status: "A", type: "sale", resultsPerPage: "100" });
+  for (const id of BOARD_AGENT_IDS) base.append("agent", id);
+  const statusOnly = new URLSearchParams(base);
+  statusOnly.set("fields", "mlsNumber,standardStatus");
+  const [all, statuses] = await Promise.all([allPages(base),
+    allPages(statusOnly).catch((e) => { console.error("MLS statuses unavailable", e.message); return []; })]);
+  const mlsStatus = new Map(statuses.filter((l) => l.standardStatus).map((l) => [String(l.mlsNumber), l.standardStatus]));
+  for (const l of all) if (mlsStatus.has(String(l.mlsNumber))) l.standardStatus = mlsStatus.get(String(l.mlsNumber));
   const byMls = new Map(all.map((l) => [String(l.mlsNumber), l]));
   const data = [...byMls.values()].filter((l) => !NOT_RESIDENTIAL.test(String(l.details?.propertyType || "")));
   cache = { at: Date.now(), data };
   return data;
+}
+
+// ---- Homes taken off the MLS ----------------------------------------------
+// MLS statuses (Repliers' standardStatus) for a listing taken off the market that isn't sold or under contract.
+// A home taken temporarily off the market shows as Canceled (510 Bandit Trail, Dec 7 2026).
+const OFF_STATUSES = new Set(["Canceled", "Withdrawn", "Expired", "Hold"]);
+// How long a home stays on the Listings page after it leaves the MLS (unless it's back on sooner).
+export const OFF_DAYS = 60;
+const dateOf = (v) => String(v || "").slice(0, 10) || null;
+
+// When and how a listing left the MLS: { since: "2026-12-07", status: "Canceled" }, or null while it's on the market.
+// Repliers can go on calling a listing active (status "A") for a while after the MLS takes it off, but its
+// standardStatus and unavailable date already say so.
+export function offMarket(l) {
+  const status = String(l.standardStatus || "");
+  return OFF_STATUSES.has(status) ? { since: dateOf(l.timestamps?.unavailableDate || l.updatedOn), status } : null;
+}
+
+let offCache = { at: 0, data: null };
+// The agents' listings that left the MLS in the last OFF_DAYS days (not the sold or pending ones), and which built-in
+// homes (MANUAL) are off the MLS at all, so one that left long ago doesn't come back as if it were active.
+async function fetchOff() {
+  if (offCache.data && Date.now() - offCache.at < 5 * 60 * 1000) return offCache.data;
+  const q = new URLSearchParams({ status: "U", type: "sale", resultsPerPage: "100", minUnavailableDate: addDays(chicagoNow().date, -OFF_DAYS) });
+  for (const id of BOARD_AGENT_IDS) q.append("agent", id);
+  const m = new URLSearchParams({ status: "U", resultsPerPage: "100", fields: "mlsNumber,status" });
+  for (const x of MANUAL) m.append("mlsNumber", x.mls);
+  const [recent, manual] = await Promise.all([repliers(q), repliers(m)]);
+  const data = {
+    listings: (recent.listings || []).filter((l) => l.status === "U" && offMarket(l) && !NOT_RESIDENTIAL.test(String(l.details?.propertyType || ""))),
+    manualGone: new Set((manual.listings || []).filter((l) => l.status === "U").map((l) => String(l.mlsNumber))),
+  };
+  offCache = { at: Date.now(), data };
+  return data;
+}
+
+// Whether a home counts as off the MLS, for the Listings page, the agent portal and the team's warnings:
+//   { since, status, backOn }  the MLS shows it off (x.off, from offMarket), since that date
+//   { marked, backOn }         the team ticked Off the MLS on that date (info.offMarked), e.g. before pulling it
+//   null                       it's on the market
+// backOn is the date the team expects it back on the market (info.backOn); one from an earlier time off is left out.
+// The team's mark ends on its back-on date, or once the MLS has shown the home off since the mark and it's active
+// again (x.lastOff: when the MLS last took it off). Homes the team added before they're on the MLS never count.
+export function offState(x, info, today = chicagoNow().date) {
+  const backOn = info.backOn || null;
+  if (x.off) return { since: x.off.since, status: x.off.status, backOn: backOn && (!x.off.since || backOn > x.off.since) ? backOn : null };
+  const marked = info.offMarked;
+  if (!marked || x.n.teamAdded || (backOn && backOn <= today) || (x.lastOff && x.lastOff >= marked)) return null;
+  return { marked, backOn: backOn && backOn > marked ? backOn : null };
 }
 
 // When a listing last changed on the MLS: an ISO time ("2026-10-28T05:13:31.000Z"), or just the date if Repliers
@@ -61,7 +126,7 @@ export async function feedUpdatedAt() {
 }
 
 // The Listings page's Refresh: the next read asks Repliers again instead of reusing the copy from the last 5 minutes.
-export const forgetRepliers = () => { cache = { at: 0, data: null }; freshness = { at: 0, stamp: null }; };
+export const forgetRepliers = () => { cache = { at: 0, data: null }; offCache = { at: 0, data: null }; freshness = { at: 0, stamp: null }; };
 // When this server's copy of the listings came from Repliers (ms; 0 if it has none). Each function instance keeps
 // its own copy, so the page passes back the newest time it has shown, and an older copy is replaced (see
 // inventory-listings.mjs).
@@ -130,7 +195,9 @@ export async function mlsOpenHouses(mls) {
 // ---- Team-managed details (not in MLS data) ------------------------------
 const infoStore = () => getStore({ name: "open-house-listing-info", consistency: "strong" }); // publishing shows on the portal at once
 // vacant: no one lives in the home (no occupants). Shown to agents as a "Vacant" tag.
-const blank = { offeredWeek: null, priorityWeek: null, days: ["sat", "sun"], instr: [], access: "", vacant: false };
+// Off the MLS (see offState): offMarked, the date the team marked it off; backOn, the date they expect it back;
+// offMlsOkWeek, the week they published it anyway after the warning (agents see it only then).
+const blank = { offeredWeek: null, priorityWeek: null, days: ["sat", "sun"], instr: [], access: "", vacant: false, offMarked: null, backOn: null, offMlsOkWeek: null };
 
 export const getInfo = async (mls) => ({ ...blank, ...((await infoStore().get(`mls/${mls}`, { type: "json" }).catch(() => null)) || {}) });
 export const saveInfo = (mls, info) => infoStore().setJSON(`mls/${mls}`, info);
@@ -149,60 +216,81 @@ const MANUAL = [
 
 async function catalog(week) {
   let warning = null;
-  // Repliers and the team-added homes (those not linked to an MLS listing yet; see homes.mjs) load together.
-  const [raw, homes] = await Promise.all([
-    fetchRaw().catch((e) => { console.error(e.message); warning = e.message.slice(0, 300); return []; }),
+  const failed = (e) => { console.error(e.message); warning ||= e.message.slice(0, 300); };
+  // Repliers (active listings, and those recently taken off the MLS) and the team-added homes (those not linked to
+  // an MLS listing yet; see homes.mjs) load together.
+  const [raw, off, homes] = await Promise.all([
+    fetchRaw().catch((e) => { failed(e); return []; }),
+    fetchOff().catch((e) => { failed(e); return { listings: [], manualGone: new Set() }; }),
     listHomes().then((all) => all.filter((h) => !h.linkedMls)).catch((e) => { console.error("team-added homes unavailable", e.message); return []; }),
   ]);
   // openHouses: the offered week's open houses on the MLS, by day; entries: all of them, any date.
-  const list = raw.map((l) => ({ n: normalize(l), openHouses: openHouseBlocks(l, week), entries: openHouseEntries(l) }));
-  for (const m of MANUAL) if (!list.some((x) => x.n.mls === m.mls)) list.push({ n: m, openHouses: [], entries: [] });
+  // off: how the MLS took it off (offMarket), or null; lastOff: the last date the MLS took it off, if ever.
+  const list = raw.map((l) => ({ n: normalize(l), openHouses: openHouseBlocks(l, week), entries: openHouseEntries(l), off: offMarket(l), lastOff: dateOf(l.timestamps?.unavailableDate) }));
+  for (const l of off.listings) if (!list.some((x) => x.n.mls === String(l.mlsNumber))) list.push({ n: normalize(l), openHouses: [], entries: [], off: offMarket(l) });
+  for (const m of MANUAL) if (!list.some((x) => x.n.mls === m.mls) && !off.manualGone.has(m.mls)) list.push({ n: m, openHouses: [], entries: [] });
   for (const h of homes) list.push({ n: asListing(h), openHouses: [], entries: [], home: h });
   return { list, warning };
 }
 
-// The homes on the market now, the same ones the Listings page shows (MLS listings and team-added homes), by
-// address and by MLS number: the Feedback tab's Active filter (markActive in feedback.mjs). With a warning,
-// Repliers couldn't be reached, so the MLS listings among them are unknown. img has each one's photo under both its
-// address and its MLS number, for homes whose open houses saved none (history imported from the calendar).
+// The homes on the market now, the same ones the Listings page shows (MLS listings and team-added homes) except
+// those the MLS shows off the market, by address and by MLS number: the Feedback tab's Active filter (markActive in
+// feedback.mjs). With a warning, Repliers couldn't be reached, so the MLS listings among them are unknown. img has
+// each one's photo under both its address and its MLS number, for homes whose open houses saved none (history
+// imported from the calendar).
 export async function currentHomes(week) {
-  const { list, warning } = await catalog(week);
+  const { list: all, warning } = await catalog(week);
+  const list = all.filter((x) => !x.off);
   const key = (n) => addressKey(n.addr, n.zip);
   const img = new Map(list.filter((x) => x.n.img).flatMap((x) => [[key(x.n), x.n.img], [x.n.mls, x.n.img]]));
   return { keys: new Set(list.map((x) => key(x.n))), mls: new Set(list.map((x) => x.n.mls)), img, warning };
 }
 
-// MLS listings only (Repliers plus the built-in ones), for linking a team-added home.
-export const mlsListings = async (week) => (await catalog(week)).list.filter((x) => !x.n.teamAdded).map((x) => x.n);
+// MLS listings on the market (Repliers plus the built-in ones), for linking a team-added home.
+export const mlsListings = async (week) => (await catalog(week)).list.filter((x) => !x.n.teamAdded && !x.off).map((x) => x.n);
 
 // How a listing's stored team settings read for a given week. Publishing and Priority are per week;
 // days (any of Monday to Sunday), instructions, access details and Vacant stay with the home from week to week.
-export const teamView = (i, week) => ({ offered: i.offeredWeek === week.satIso, priority: i.priorityWeek === week.satIso, days: i.days, instr: i.instr, access: i.access, vacant: !!i.vacant });
+// offMlsOk: published this week after the warning that it's off the MLS; backOn: when the team expects it back on.
+export const teamView = (i, week) => ({ offered: i.offeredWeek === week.satIso, priority: i.priorityWeek === week.satIso, days: i.days, instr: i.instr, access: i.access, vacant: !!i.vacant,
+  offMlsOk: !!i.offMlsOkWeek && i.offMlsOkWeek === week.satIso, backOn: i.backOn || null });
+
+// Agents see a home that's off the MLS only when the team published it anyway, after the warning, for this week.
+const agentsSee = (state, i, week) => !state || i.offMlsOkWeek === week.satIso;
 
 // Listings the team has offered for the current week. Never includes access details.
 export async function offeredListings(week) {
   const [{ list }, stored] = await Promise.all([catalog(week), storedInfo()]);
-  const info = infoFor(list.map((x) => x.n.mls), stored);
-  return list.filter((x) => info[x.n.mls].offeredWeek === week.satIso)
-    .map((x) => ({ ...x.n, priority: info[x.n.mls].priorityWeek === week.satIso, days: info[x.n.mls].days, instr: info[x.n.mls].instr, vacant: !!info[x.n.mls].vacant, external: x.openHouses }))
+  const info = infoFor(list.map((x) => x.n.mls), stored), today = chicagoNow().date;
+  return list.map((x) => ({ x, i: info[x.n.mls], off: offState(x, info[x.n.mls], today) }))
+    .filter(({ i, off }) => i.offeredWeek === week.satIso && agentsSee(off, i, week))
+    .map(({ x, i, off }) => ({ ...x.n, priority: i.priorityWeek === week.satIso, days: i.days, instr: i.instr, vacant: !!i.vacant, offMls: !!off, external: x.openHouses }))
     .sort((a, b) => Number(b.priority) - Number(a.priority) || b.price - a.price); // Priority first, then highest price first
 }
 
 // Every home the team can add a request for (team-new-request.mjs): MLS listings and team-added homes, with whether
-// it's published this week, the days the seller allows, and its open houses already on the MLS, any date.
-// Published homes come first. Never includes access details.
+// it's published this week, the days the seller allows, its open houses already on the MLS, any date, and whether
+// it's off the MLS (offState). Published homes come first. Never includes access details.
 export async function bookableHomes(week) {
   const [{ list, warning }, stored] = await Promise.all([catalog(week), storedInfo()]);
-  const info = infoFor(list.map((x) => x.n.mls), stored);
-  const homes = list.map((x) => ({ ...x.n, offered: info[x.n.mls].offeredWeek === week.satIso, days: info[x.n.mls].days, mlsOpenHouses: x.entries }))
+  const info = infoFor(list.map((x) => x.n.mls), stored), today = chicagoNow().date;
+  const homes = list.map((x) => ({ ...x.n, offered: info[x.n.mls].offeredWeek === week.satIso, days: info[x.n.mls].days, mlsOpenHouses: x.entries, offMls: offState(x, info[x.n.mls], today) }))
     .sort((a, b) => Number(b.offered) - Number(a.offered) || a.addr.localeCompare(b.addr));
   return { homes, warning };
 }
 
+// The homes off the MLS (offState), by MLS number (or team-added home id): the Requests tab flags open houses booked
+// at them, and a request's page warns before approving one.
+export async function offMlsHomes(week) {
+  const [{ list }, stored] = await Promise.all([catalog(week), storedInfo()]);
+  const info = infoFor(list.map((x) => x.n.mls), stored), today = chicagoNow().date;
+  return new Map(list.map((x) => [x.n.mls, offState(x, info[x.n.mls], today)]).filter(([, s]) => s));
+}
+
 export async function teamListings(week) {
   const [{ list, warning }, stored, updatedAt] = await Promise.all([catalog(week), storedInfo(), feedUpdatedAt().catch(() => null)]);
-  const info = infoFor(list.map((x) => x.n.mls), stored);
-  const mls = list.filter((x) => !x.n.teamAdded).map((x) => x.n);
+  const info = infoFor(list.map((x) => x.n.mls), stored), today = chicagoNow().date;
+  const mls = list.filter((x) => !x.n.teamAdded && !x.off).map((x) => x.n);
   return {
     warning,
     // The newest MLS change Repliers has taken in: the date (Central) for the out-of-date warning, and the time for
@@ -211,11 +299,12 @@ export async function teamListings(week) {
     feedUpdatedAt: updatedAt,
     // When these listings were fetched from Repliers, for "Checked at ..." (none if Repliers couldn't be reached).
     checkedAt: !warning && cache.at ? new Date(cache.at).toISOString() : null,
+    // Homes off the MLS (offMls, from offState) come after the ones on the market; Priority homes first in each.
     listings: list.map((x) => ({
-      ...x.n, ...teamView(info[x.n.mls], week), openHouses: x.openHouses,
+      ...x.n, ...teamView(info[x.n.mls], week), openHouses: x.openHouses, offMls: offState(x, info[x.n.mls], today),
       // Team-added homes: their photos, and MLS listings at the same address to link to.
       ...(x.home && { photos: x.home.photos.map((p) => ({ id: p, url: photoUrl(x.home.id, p) })), suggestions: linkSuggestions(x.home, mls).map((l) => l.mls) }),
-    })).sort((a, b) => Number(b.priority) - Number(a.priority)),
+    })).sort((a, b) => Number(!!a.offMls) - Number(!!b.offMls) || Number(b.priority) - Number(a.priority)),
     mlsChoices: mls.map((l) => ({ mls: l.mls, addr: l.addr, city: l.city })),
   };
 }
@@ -273,7 +362,8 @@ export const agentInstructions = (instr = []) => [...instr, ...STANDARD_INSTR];
 
 // gallery: up to GALLERY photos, the cover first (built-in listings have only their cover).
 export const publicListing = (l) => ({ mls: l.mls, addr: l.addr, city: l.city, zip: l.zip, lat: l.lat, lng: l.lng, price: l.price, dom: l.dom, bd: l.bd, ba: l.ba, sf: l.sf, img: l.img,
-  gallery: (l.gallery?.length ? l.gallery : [l.img]).filter(Boolean).slice(0, GALLERY), days: l.days, instr: agentInstructions(l.instr), priority: !!l.priority, vacant: !!l.vacant, teamAdded: !!l.teamAdded });
+  gallery: (l.gallery?.length ? l.gallery : [l.img]).filter(Boolean).slice(0, GALLERY), days: l.days, instr: agentInstructions(l.instr), priority: !!l.priority, vacant: !!l.vacant, teamAdded: !!l.teamAdded,
+  offMls: !!l.offMls }); // off the MLS, published anyway: agents see a "Not on the MLS" tag
 
 // Snapshot stored on each request so emails and reminders keep working if the listing changes.
 export const snapshot = (l) => ({ mls: l.mls, addr: l.addr, city: l.city, zip: l.zip, lat: l.lat, lng: l.lng, price: l.price, img: l.img, ...(l.teamAdded && { teamAdded: true }) });

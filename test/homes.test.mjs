@@ -56,9 +56,10 @@ test("linking keeps the home's instructions, access details and Vacant", () => {
 
 test("instructions, access details and Vacant carry into the next week", () => {
   const info = { offeredWeek: "2026-10-24", priorityWeek: "2026-10-24", days: ["sat"], instr: ["Shoes off"], access: "Lockbox 1234", vacant: true };
-  assert.deepEqual(teamView(info, { satIso: "2026-10-24" }), { offered: true, priority: true, days: ["sat"], instr: ["Shoes off"], access: "Lockbox 1234", vacant: true });
+  const off = { offMlsOk: false, backOn: null }; // not off the MLS (off-mls.test.mjs)
+  assert.deepEqual(teamView(info, { satIso: "2026-10-24" }), { offered: true, priority: true, days: ["sat"], instr: ["Shoes off"], access: "Lockbox 1234", vacant: true, ...off });
   // Next weekend: publishing and Priority start over; everything else stays with the home.
-  assert.deepEqual(teamView(info, { satIso: "2026-10-31" }), { offered: false, priority: false, days: ["sat"], instr: ["Shoes off"], access: "Lockbox 1234", vacant: true });
+  assert.deepEqual(teamView(info, { satIso: "2026-10-31" }), { offered: false, priority: false, days: ["sat"], instr: ["Shoes off"], access: "Lockbox 1234", vacant: true, ...off });
   assert.equal(teamView({ ...info, vacant: undefined }, { satIso: "2026-10-24" }).vacant, false); // saved before Vacant existed
 });
 

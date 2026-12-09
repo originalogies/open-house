@@ -28,6 +28,8 @@ globalThis.fetch = async (url, init) => {
   if (u.hostname !== "api.repliers.io") return realFetch(url, init);
   if (u.searchParams.get("sortBy") === "updatedOnDesc") // the feed's newest change, for "Repliers has MLS changes up to"
     return Response.json({ listings: [{ updatedOn: "2026-11-12T10:13:34.000-00:00", timestamps: { repliersUpdatedOn: "2026-11-12T16:37:27.460Z" } }] });
+  if (u.searchParams.get("status") === "U") return Response.json({ numPages: 1, listings: [] }); // homes taken off the MLS (off-mls.test.mjs)
+  if (u.searchParams.get("fields")) return Response.json({ numPages: 1, listings: [] }); // the MLS statuses on their own
   repliers.listingReads++;
   return Response.json({ numPages: 1, listings: [{ mlsNumber: "21413668", listPrice: String(repliers.price), status: "A",
     address: { streetNumber: "1704", streetName: "Overlook", streetSuffix: "Drive", city: "Southlake", zip: "76092" },

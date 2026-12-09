@@ -82,7 +82,8 @@ export const addressKey = (addr, zip) => `${String(addr || "").toLowerCase().rep
 export const linkSuggestions = (home, mlsListings) => mlsListings.filter((l) => addressKey(l.addr, l.zip) === addressKey(home.addr, home.zip));
 
 // Team settings for the MLS listing after linking: the home's own, falling back to what the MLS
-// listing already had. Instructions, access details and Vacant carry over with the home.
+// listing already had. Instructions, access details and Vacant carry over with the home. Off the MLS settings
+// (listings.mjs) are the MLS listing's own: a home that isn't on the MLS yet has none.
 export function mergeInfo(homeInfo, mlsInfo) {
   return {
     offeredWeek: homeInfo.offeredWeek || mlsInfo.offeredWeek || null,
@@ -91,5 +92,6 @@ export function mergeInfo(homeInfo, mlsInfo) {
     instr: homeInfo.instr?.length ? homeInfo.instr : mlsInfo.instr || [],
     access: homeInfo.access || mlsInfo.access || "",
     vacant: !!(homeInfo.vacant || mlsInfo.vacant),
+    ...Object.fromEntries(["offMarked", "backOn", "offMlsOkWeek"].filter((k) => mlsInfo[k]).map((k) => [k, mlsInfo[k]])),
   };
 }

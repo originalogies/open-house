@@ -5,16 +5,22 @@ import { fmtRange } from "../lib/time.mjs";
 import { mode, agentReady, byHand } from "../lib/mls.mjs";
 import { openCancelRequest } from "../lib/changes.mjs";
 import { isMlsNumber } from "../lib/homes.mjs";
-import { feedbackOpen, withPhotoUrls, homeKey } from "../lib/feedback.mjs";
+import { feedbackOpen, withPhotoUrls, homeKey, endMs } from "../lib/feedback.mjs";
+import { offMlsHomes } from "../lib/listings.mjs";
+import { currentWeek } from "../lib/settings.mjs";
 
 // GET /api/team/requests -> every request, newest first, for the Admin Console, with its MLS status
-// any open cancellation request from the agent, and the agent's feedback after hosting. Approve and decline go through POST /api/respond;
+// any open cancellation request from the agent, the agent's feedback after hosting, and whether an upcoming open
+// house is at a home that's off the MLS (offMls; offMlsHomes in listings.mjs). Approve and decline go through POST /api/respond;
 // cancel and keep go through POST /api/manage. Access details are never included.
 export default async (req) => {
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
   const [user, all] = await Promise.all([currentUser(req), listRequests()]); // read together
   if (!user) return json(401, { error: "signed_out" });
   if (!user.team) return json(403, { error: "team_only" });
+  // Homes off the MLS come from Repliers; without them the list still loads, just unflagged.
+  const offMls = await currentWeek().then(offMlsHomes).catch((e) => { console.error("off-MLS homes unavailable", e.message); return new Map(); });
+  const now = Date.now();
 
   all.sort((a, b) => b.createdAt - a.createdAt);
   // Each home's newest photo, for requests that saved none (history imported from the G&N calendar), matched by
@@ -37,6 +43,7 @@ export default async (req) => {
       mlsState: r.sync?.state || null, onMls: isMlsNumber(r.mls), byHand: byHand(r),
       cancelRequest: openCancelRequest(r) ? { at: r.cancelRequest.at, reason: r.cancelRequest.reason || "" } : null,
       feedback: r.feedback ? withPhotoUrls(r) : null, feedbackDue: !r.feedback && feedbackOpen(r),
+      offMls: (r.status === "pending" || r.status === "approved") && offMls.has(r.mls) && now < endMs(r),
     };
   });
   return json(200, { requests, mode: mode(), agentReady: agentReady() });

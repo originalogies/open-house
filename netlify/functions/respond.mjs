@@ -10,6 +10,8 @@ import { approveRequest } from "../lib/actions.mjs";
 import { openCancelRequest } from "../lib/changes.mjs";
 import { isMlsNumber } from "../lib/homes.mjs";
 import { feedbackOpen, withPhotoUrls, endMs } from "../lib/feedback.mjs";
+import { offMlsHomes } from "../lib/listings.mjs";
+import { currentWeek } from "../lib/settings.mjs";
 
 // GET  /api/respond?id=...   -> request details for the team confirm page
 // GET  /api/respond?id=...&agents=1 -> { agents: [{ email, name }] } to choose the secondary agent from (agentDirectory)
@@ -29,7 +31,11 @@ export default async (req) => {
       const [all, agreements, roster] = await Promise.all([listRequests(), listAgreements().catch(() => []), getRoster().catch(() => ({ agents: [] }))]);
       return json(200, { agents: agentDirectory(all, agreements, roster).filter((a) => a.email !== r.agent.email.toLowerCase()) });
     }
-    const l = r.listing, d = dayMeta(r.iso), s = r.sync || null, inflight = await getInflight();
+    // Whether the home is off the MLS (offState in listings.mjs), for a warning while the open house is ahead.
+    const ahead = (r.status === "pending" || r.status === "approved") && Date.now() < endMs(r);
+    const [inflight, offMls] = await Promise.all([getInflight(),
+      ahead ? currentWeek().then(offMlsHomes).then((m) => m.get(r.mls) || null).catch((e) => { console.error("off-MLS homes unavailable", e.message); return null; }) : null]);
+    const l = r.listing, d = dayMeta(r.iso), s = r.sync || null;
     return json(200, {
       id: r.id, status: r.status, address: `${l.addr}, ${l.city}, TX ${l.zip}`, mls: r.mls,
       when: `${d.label}, ${d.date}, ${fmtRange(r.from, r.to)}`, iso: r.iso, from: r.from, to: r.to, firstHour: FIRST_HOUR, lastHour: LAST_HOUR,
@@ -41,7 +47,7 @@ export default async (req) => {
       cancelledBy: r.cancelledByName || null, addedBy: r.addedBy?.name || null, mode: mode(), onMls: isMlsNumber(r.mls),
       agentReady: agentReady(), method: r.mlsMethod || null, byHand: byHand(r),
       approving: r.approving ? { at: r.approving.at, byName: r.approving.byName } : null, emailFailed: !!r.confirmEmailFailed, noEmails: r.sendEmails === false,
-      declineReason: r.declineReason || "",
+      declineReason: r.declineReason || "", offMls,
       feedback: r.feedback ? withPhotoUrls(r) : null, feedbackDue: !r.feedback && feedbackOpen(r), // the agent's feedback after hosting
       cancelRequest: openCancelRequest(r) ? { at: r.cancelRequest.at, byName: r.cancelRequest.byName, reason: r.cancelRequest.reason || "" } : null,
       sync: s && { state: s.state, message: s.message || "", current: s.current, job: s.job && { id: s.job.id, action: s.job.action, sentAt: s.job.sentAt, done: !!s.job.done, result: s.job.result || null, screenshot: !!s.job.screenshot },

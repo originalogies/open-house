@@ -33,7 +33,8 @@ export default async (req) => {
       getRoster().catch(() => ({ agents: [] }))]);
     return json(200, {
       agents: agentDirectory(all, agreements, roster),
-      homes: homes.map((h) => ({ mls: h.mls, addr: h.addr, city: h.city, img: h.img, teamAdded: !!h.teamAdded, offered: h.offered, days: h.days, mlsOpenHouses: h.mlsOpenHouses })),
+      homes: homes.map((h) => ({ mls: h.mls, addr: h.addr, city: h.city, img: h.img, teamAdded: !!h.teamAdded, offered: h.offered, days: h.days, mlsOpenHouses: h.mlsOpenHouses,
+        offMls: h.offMls })), // off the MLS (offState): the form warns before adding an open house there
       days: upcomingDays(), today: chicagoNow(), firstHour: FIRST_HOUR, lastHour: LAST_HOUR, mode: mode(), agentReady: agentReady(), warning,
     });
   }

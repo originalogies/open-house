@@ -297,6 +297,14 @@ button.tip-i::after{content:"";position:absolute;inset:-14px} /* a 44px tap area
 .lcard .two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
 .lcard .foot{display:flex;gap:12px;align-items:center;margin-top:14px}
 .lcard .mls-oh{font-size:.85rem;color:var(--brass);margin-top:4px}
+/* A home off the MLS: its photo grayed, a line saying since when and whether agents see it, and the date the team
+   expects it back. */
+.lcard.off .photo img{filter:grayscale(1);opacity:.55}
+.lcard .offline{font-size:.88rem;color:var(--danger);margin-top:6px;line-height:1.5}
+.lcard .offline .link{font-size:inherit;margin-left:4px}
+.lcard .offline .muted{color:var(--muted)}
+.lcard .backon{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;font-size:.92rem;padding:0 0 10px}
+.lcard .backon .field{width:auto;margin:0;padding:6px 10px}
 @media (max-width:720px){.lcard{grid-template-columns:1fr}.lcard .photo{min-height:150px}.lcard .two{grid-template-columns:1fr}}
 .banner{padding:12px 16px;border-left:4px solid var(--brass);margin-bottom:16px;font-size:.93rem}
 .banner.err{border-left-color:var(--danger)}

@@ -2,9 +2,12 @@ import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
 import { teamListings, getInfo, saveInfo, rawSample, probe, forgetRepliers, repliersCheckedAt, STANDARD_INSTR } from "../lib/listings.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 import { DAY_KEYS } from "../lib/week.mjs";
+import { chicagoNow } from "../lib/time.mjs";
 
-// Inventory page API. GET lists every active listing for the two agents with the team's settings.
-// PUT { mls, offered, priority, days, instr[], access, vacant } saves one listing. GET ?raw=1 shows one raw Repliers
+// Inventory page API. GET lists every active listing for the two agents with the team's settings, and the ones off
+// the MLS (offMls).
+// PUT { mls, offered, priority, days, instr[], access, vacant, offMarked, backOn, offMlsOk } saves one listing; the
+// last three are left as they were when not sent. GET ?raw=1 shows one raw Repliers
 // listing (no description) for checking field mapping. GET ?fresh=1 (the Refresh button) asks Repliers again now
 // instead of using the server's copy from the last 5 minutes. GET ?since=<checkedAt the page last showed> asks again
 // too when this server's copy is older than that: each function instance keeps its own copy, and the page shouldn't
@@ -36,7 +39,15 @@ export default async (req) => {
     const offeredWeek = b.offered === true ? week.satIso : b.offered === false ? null : cur.offeredWeek;
     const vacant = typeof b.vacant === "boolean" ? b.vacant : !!cur.vacant;
     if (offeredWeek && !days.length) return json(400, { error: "no_days", message: "Pick at least one day to offer." });
-    await saveInfo(b.mls, { offeredWeek, priorityWeek, days, instr, access, vacant });
+    // Off the MLS (offState in listings.mjs). offMarked: the team's own mark, kept as the date it was first ticked.
+    // backOn: when they expect it back on the market ("" or null clears it). A new mark drops a back-on date that has
+    // already passed: it belonged to an earlier time off. offMlsOk: published anyway after the warning, this week only.
+    const today = chicagoNow().date, isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+    const offMarked = b.offMarked === true ? cur.offMarked || today : b.offMarked === false ? null : cur.offMarked || null;
+    let backOn = b.backOn === undefined ? cur.backOn || null : isDate(String(b.backOn)) ? String(b.backOn) : null;
+    if (offMarked && !cur.offMarked && backOn && backOn <= today) backOn = null;
+    const offMlsOkWeek = offeredWeek !== week.satIso ? null : b.offMlsOk === true ? week.satIso : b.offMlsOk === false ? null : cur.offMlsOkWeek || null;
+    await saveInfo(b.mls, { offeredWeek, priorityWeek, days, instr, access, vacant, offMarked, backOn, offMlsOkWeek });
     return json(200, { ok: true });
   }
   return json(405, { error: "method_not_allowed" });

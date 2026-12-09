@@ -403,7 +403,7 @@
         <td class="when" data-l="Open house"><b>${dayDate(r)}</b><div class="sub">${esc(hours(r))}</div></td>
         <td class="home" data-l="Home"><div class="homecell">${thumb(r)}<div><a href="${esc(requestPage(r))}">${esc(place(r))}</a><div class="sub">${mlsNo(r)}</div></div></div></td>
         <td class="agent" data-l="Agent">${agentLink(r.agent.email, r.agent.name)}${r.secondary ? `<div class="sub">with ${agentLink(r.secondary.email, r.secondary.name)}, secondary</div>` : ""}</td>
-        <td class="status" data-l="Status">${statusPill(r)}${r.addedBy ? `<div class="sub">Added by ${esc(r.addedBy)}${r.status === "pending" && r.holds ? " · hours held" : ""}</div>` : ""}${r.cancelRequest ? '<div class="sub">Agent asked to cancel</div>' : ""}${r.cancelledBy ? `<div class="sub">by ${esc(r.cancelledBy)}</div>` : ""}${mlsNote(r)}${!r.feedback && r.feedbackDue ? '<div class="sub">Waiting on feedback</div>' : ""}</td>
+        <td class="status" data-l="Status">${statusPill(r)}${r.addedBy ? `<div class="sub">Added by ${esc(r.addedBy)}${r.status === "pending" && r.holds ? " · hours held" : ""}</div>` : ""}${r.cancelRequest ? '<div class="sub">Agent asked to cancel</div>' : ""}${r.cancelledBy ? `<div class="sub">by ${esc(r.cancelledBy)}</div>` : ""}${mlsNote(r)}${r.offMls ? '<div class="sub alert">Home is off the MLS</div>' : ""}${!r.feedback && r.feedbackDue ? '<div class="sub">Waiting on feedback</div>' : ""}</td>
         <td class="act" data-l="">${wait ? `<a class="btn small" href="${esc(requestPage(r))}">Review</a>`
           : r.feedback ? `${r.feedback.brokerFlag ? '<b class="flagged" title="Flagged for the broker">⚠</b> ' : ""}<a class="link" href="${esc(requestPage(r))}">View feedback</a>`
           : r.status === "approved" && !ended(r) ? `<button class="link" data-cancel="${esc(r.id)}">Cancel</button>` : ""}</td>
@@ -466,7 +466,7 @@
     let home = null, day = null, sel = null;
 
     const agentOpt = (a) => `<option value="${esc(a.email)}">${esc(a.name)} · ${esc(a.email)}</option>`;
-    const homeOpt = (h) => `<option value="${esc(h.mls)}">${esc(place(h))} · ${h.teamAdded ? "Not on the MLS yet" : `MLS# ${esc(h.mls)}`}</option>`;
+    const homeOpt = (h) => `<option value="${esc(h.mls)}">${esc(place(h))} · ${h.teamAdded ? "Not on the MLS yet" : `MLS# ${esc(h.mls)}`}${h.offMls ? " · Off the MLS" : ""}</option>`;
     const published = d.homes.filter((h) => h.offered), others = d.homes.filter((h) => !h.offered);
     box.innerHTML = `<div class="card addreq">
       <h3>Add an open house request</h3>
@@ -494,6 +494,7 @@
         <select class="field" id="arHome"><option value="">Choose a home…</option>
           ${published.length ? `<optgroup label="Published this week">${published.map(homeOpt).join("")}</optgroup>` : ""}
           ${others.length ? `<optgroup label="${published.length ? "Other homes" : "Homes"}">${others.map(homeOpt).join("")}</optgroup>` : ""}</select>
+        <p class="ar-err" id="arOff" hidden></p>
       </section>
       <section class="step" id="arDayStep" hidden>
         <p class="label">Day</p>
@@ -698,7 +699,17 @@
       paintSend();
     };
     $("arSecName").oninput = $("arSecEmail").oninput = paintSend;
-    $("arHome").onchange = () => { home = d.homes.find((h) => h.mls === $("arHome").value) || null; day = null; sel = null; if (home) paintDays(); steps(); };
+    $("arHome").onchange = () => {
+      home = d.homes.find((h) => h.mls === $("arHome").value) || null; day = null; sel = null;
+      // A home off the MLS: say so here, and ask before adding (arSubmit). The AI agent can't put an open house on a
+      // listing the MLS has taken off.
+      $("arOff").hidden = !home?.offMls;
+      if (home?.offMls) $("arOff").textContent = `${offSummary(home.offMls)}. Open houses here can't go on the MLS while it's off.`;
+      const ai = box.querySelector('input[name="arHow"][value="agent"]');
+      ai.disabled = !d.agentReady || !!(home?.offMls && !home.offMls.marked);
+      if (ai.disabled) ai.checked = false;
+      if (home) paintDays(); steps();
+    };
     $("arDays").onclick = (e) => {
       const b = e.target.closest(".ar-day"); if (!b || b.disabled) return;
       day = d.days.find((x) => x.iso === b.dataset.iso); sel = null; paintDays(); paintSlots();
@@ -708,6 +719,7 @@
     $("arCancel").onclick = closeAddRequest;
     $("arSubmit").onclick = async () => {
       const btn = $("arSubmit"), a = agent(), auto = $("arAuto").checked, mail = !auto || $("arEmails").checked;
+      if (home.offMls && !(await offWarning(home, { title: "Add an open house at a home that's off the MLS?", ok: "Add anyway" }))) return;
       btn.disabled = true; $("arErr").hidden = true;
       const r = await api("POST", "/api/team/new-request", { agent: a, secondary: secondary() || null, mls: home.mls, iso: day.iso, from: sel.from, to: sel.to,
         notes: $("arNotes").value, autoApprove: auto, method: auto && onMls() ? method() : null, sendEmails: mail });
@@ -1536,7 +1548,17 @@
   const MLS_FIELDS = [["price", (l) => l.price], ["photos", (l) => (l.gallery || [l.img]).join()], ["beds and baths", (l) => `${l.bd}/${l.ba}`],
     ["square feet", (l) => l.sf], ["open houses", (l) => JSON.stringify(l.openHouses)]];
   const mlsChanges = (was, now) => MLS_FIELDS.filter(([, f]) => f(was) !== f(now)).map(([name]) => name);
-  const FILTERS = { all: ["All homes", () => true], published: ["Published", (l) => l.offered], unpublished: ["Unpublished", (l) => !l.offered] };
+  const FILTERS = { all: ["All homes", () => true], published: ["Published", (l) => l.offered], unpublished: ["Unpublished", (l) => !l.offered], off: ["Off the MLS", (l) => !!l.offMls] };
+  // "Dec 7", with the year when it isn't this year.
+  const fmtDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", ...(iso.slice(0, 4) !== todayIso().slice(0, 4) && { year: "numeric" }) });
+  // Why a home counts as off the MLS (offState in listings.mjs): the MLS took it off, or the team marked it.
+  const offWhy = (o) => (o.marked ? `Marked off the MLS on ${fmtDay(o.marked)}`
+    : `Off the MLS${o.since ? ` since ${fmtDay(o.since)}` : ""}${o.status ? ` (MLS status: ${o.status})` : ""}`);
+  // "Off the MLS since Dec 7 (MLS status: Canceled), back about Jan 7"
+  const offSummary = (o) => `${offWhy(o)}${o.backOn ? `, back about ${fmtDay(o.backOn)}` : ""}`;
+  // Asked before a home that's off the MLS is published, or an open house is added there: { title, body, ok }.
+  const offWarning = (x, doing) => OHDialog.confirm({ title: doing.title, ok: doing.ok, cancel: "Cancel",
+    body: [`${place(x)}: ${offSummary(x.offMls)}.`, doing.body, "Open houses can't go on the MLS while it's off."].filter(Boolean).join(" ") });
   // Fields of a home the team adds before it's on the MLS: [key, label, input attributes].
   const HOME_FIELDS = [
     ["addr", "Street address", 'autocomplete="off"'], ["city", "City", ""], ["zip", "ZIP", 'inputmode="numeric" maxlength="5"'],
@@ -1629,14 +1651,14 @@
     const paint = () => {
       list.innerHTML = "";
       const shown = d.listings.filter(FILTERS[listFilter][1]);
-      if (!shown.length) list.innerHTML = `<div class="card empty">${{ all: "No active listings found in Repliers.", published: "No homes published yet this week.", unpublished: "Every home is published this week." }[listFilter]}</div>`;
+      if (!shown.length) list.innerHTML = `<div class="card empty">${{ all: "No active listings found in Repliers.", published: "No homes published yet this week.", unpublished: "Every home is published this week.", off: "No homes are off the MLS." }[listFilter]}</div>`;
       shown.forEach((l) => list.append(listingCard(l, d, counts, fbFor(l.mls))));
     };
     $("lchips").onclick = (e) => { const b = e.target.closest(".chip"); if (!b) return; flushSaves(); listFilter = b.dataset.f; $("lchips").querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", c === b)); paint(); };
     $("raw").onclick = async () => { const j = await api("GET", "/api/inventory/listings?raw=1"); const o = $("rawOut"); o.hidden = false; o.textContent = JSON.stringify(j.data, null, 2); };
     // Refresh: edits still waiting to save go first, then Repliers is asked again, and the message names what the MLS
-    // changed since the page loaded: new homes, changes to a home, and homes no longer active. Team-added homes
-    // aren't from the MLS, so they're left out.
+    // changed since the page loaded: new homes, changes to a home, homes it took off or put back on, and homes no
+    // longer listed at all. Team-added homes aren't from the MLS, so they're left out.
     $("refresh").onclick = async () => {
       const btn = $("refresh");
       btn.disabled = true; btn.classList.add("busy"); btn.querySelector("span").textContent = "Checking…";
@@ -1647,13 +1669,18 @@
       if (!next) return;
       if (next.warning) return toast("Couldn't check Repliers just now. Try Refresh again in a minute.", true);
       const after = fromMls(next.listings), now = new Set(after.map((l) => l.mls));
-      const added = after.filter((l) => !before.has(l.mls));
+      const offByMls = (l) => !!l?.offMls?.since; // the MLS shows it off (not just the team's mark)
+      const added = after.filter((l) => !before.has(l.mls) && !offByMls(l));
       const changed = after.map((l) => [l, before.has(l.mls) ? mlsChanges(before.get(l.mls), l) : []]).filter(([, what]) => what.length);
+      const wentOff = after.filter((l) => before.has(l.mls) && offByMls(l) && !offByMls(before.get(l.mls)));
+      const cameBack = after.filter((l) => before.has(l.mls) && !offByMls(l) && offByMls(before.get(l.mls)));
       const gone = [...before.values()].filter((l) => !now.has(l.mls));
       const news = [
         added.length && `New on the MLS: ${added.map(place).join("; ")}.`,
         changed.length && `Changed: ${changed.map(([l, what]) => `${place(l)} (${what.join(", ")})`).join("; ")}.`,
-        gone.length && `No longer active: ${gone.map(place).join("; ")}.`,
+        wentOff.length && `Taken off the MLS: ${wentOff.map(place).join("; ")}.`,
+        cameBack.length && `Back on the MLS: ${cameBack.map(place).join("; ")}.`,
+        gone.length && `No longer listed: ${gone.map(place).join("; ")}.`,
       ].filter(Boolean);
       toast(news.length ? news.join(" ") : "Nothing new from the MLS since the last check. Repliers takes in MLS changes about 30–40 minutes after they're made.", false, 8000);
       const first = added[0] || changed[0]?.[0];
@@ -1685,9 +1712,18 @@
       <span class="tip-text" role="tooltip" id="${esc(id)}-tip">${esc(note)}</span></span>` : ""}</div>`;
 
   function listingCard(l, d, onSaved, fb) {
-    const c = document.createElement("article"); c.className = "card lcard" + (l.priority ? " pri" : ""); c.dataset.mls = l.mls;
+    const c = document.createElement("article"); c.className = "card lcard" + (l.priority ? " pri" : "") + (l.offMls ? " off" : ""); c.dataset.mls = l.mls;
     const oh = l.openHouses.length ? `<div class="mls-oh">Already on the MLS: ${l.openHouses.map((o) => `${SHORT_DAY[o.day] || ""} ${hours(o)}`).join(", ")}</div>` : "";
-    const badges = () => `${l.offered ? '<span class="pill approved">Published</span>' : '<span class="pill">Unpublished</span>'}${l.priority ? '<span class="pill priority">★ Priority</span>' : ""}${l.teamAdded ? '<span class="pill pending">Not on the MLS yet</span>' : ""}`;
+    // A home off the MLS that's published stays hidden from agents until the team shows it anyway (offMlsOk).
+    const badges = () => `${l.offMls ? '<span class="pill off">Off the MLS</span>' : ""}${!l.offered ? '<span class="pill">Unpublished</span>'
+      : l.offMls && !l.offMlsOk ? '<span class="pill">Published, hidden from agents</span>' : '<span class="pill approved">Published</span>'}${l.priority ? '<span class="pill priority">★ Priority</span>' : ""}${l.teamAdded ? '<span class="pill pending">Not on the MLS yet</span>' : ""}`;
+    // Off the MLS: why and since when, when it's expected back, and whether agents can see it.
+    const offLine = () => (!l.offMls ? "" : `${esc(offWhy(l.offMls))}${l.offMls.backOn ? ` · Back about ${esc(fmtDay(l.offMls.backOn))}` : ""}.${!l.offered ? ""
+      : l.offMlsOk ? ' <span class="muted">Agents see it this week, tagged Not on the MLS.</span>'
+      : ' <span class="muted">Agents can\'t see it while it\'s off the MLS.</span><button type="button" class="link" data-anyway>Show it to agents anyway</button>'}`);
+    const byMls = () => !!l.offMls && !l.offMls.marked; // the MLS shows it off, so the team's checkbox can't change that
+    const offTip = () => (byMls() ? "The MLS shows this home off the market. It stays on this page until it's back on the MLS, sold, or 60 days have passed."
+      : "Tick it when the home is coming off the MLS. Agents stop seeing it, and you're warned before publishing it or adding an open house there. Untick it when it's back.");
     const facts = () => `${l.teamAdded ? "Added by the team" : `MLS# ${esc(l.mls)}`} · ${money(l.price)}${l.bd ? ` · ${esc(l.bd)} bd / ${esc(l.ba)} ba` : ""}${l.sf ? ` · ${Number(l.sf).toLocaleString()} sq ft` : ""}`;
     const cover = () => (l.img ? `<img src="${esc(photo(l.img, "medium"))}" alt="" loading="lazy">` : "");
     const editable = l.teamAdded && me.admin;
@@ -1698,12 +1734,17 @@
         <div class="fine facts">${facts()}</div>
         ${fb ? `<div class="lfb">${homeCounts(fb)}</div>` : ""}
         ${oh}
+        <div class="offline" ${l.offMls ? "" : "hidden"}>${offLine()}</div>
         <div class="toggles">
           <label class="check"><input type="checkbox" data-f="offered" ${l.offered ? "checked" : ""}> Publish this week</label>
           <label class="check"><input type="checkbox" data-f="priority" ${l.priority ? "checked" : ""}> Priority</label>
           <label class="check tip"><input type="checkbox" data-f="vacant" ${l.vacant ? "checked" : ""} aria-describedby="vacTip-${esc(l.mls)}"> Vacant <span class="tip-i" aria-hidden="true">i</span>
             <span class="tip-text" role="tooltip" id="vacTip-${esc(l.mls)}">${esc(VACANT_TIP)} Agents see a Vacant tag on this listing.</span></label>
+          ${l.teamAdded ? "" : `<label class="check tip"><input type="checkbox" data-f="offMarked" ${l.offMls ? "checked" : ""} ${byMls() ? "disabled" : ""} aria-describedby="offTip-${esc(l.mls)}"> Off the MLS <span class="tip-i" aria-hidden="true">i</span>
+            <span class="tip-text" role="tooltip" id="offTip-${esc(l.mls)}">${esc(offTip())}</span></label>`}
         </div>
+        ${l.teamAdded ? "" : `<div class="backon" ${l.offMls ? "" : "hidden"}><label for="backOn-${esc(l.mls)}">Back on the market about</label>
+          <input type="date" class="field" id="backOn-${esc(l.mls)}" data-f="backOn" value="${esc(l.offMls?.backOn || "")}"><span class="fine">Optional</span></div>`}
         <div class="daypick">
           <span class="dp-label" id="dpl-${esc(l.mls)}">Open house days</span>
           <div class="dp-days" role="group" aria-labelledby="dpl-${esc(l.mls)}">${WEEKDAYS.map(([k, s, full]) =>
@@ -1718,25 +1759,56 @@
         ${editable ? homeEditor(l, d) : ""}
       </div>`;
 
-    // Publishing, days, Priority, Vacant, instructions and access details save as they change.
+    // Publishing, days, Priority, Vacant, Off the MLS, the back-on date, instructions and access details save as they change.
     const q = (f) => c.querySelector(`[data-f="${f}"]`);
     const dayBtns = [...c.querySelectorAll(".dp-day")];
     const showDays = (days) => dayBtns.forEach((b) => b.setAttribute("aria-pressed", String(days.includes(b.dataset.day))));
+    const showOff = () => {
+      c.classList.toggle("off", !!l.offMls);
+      c.querySelector(".badges").innerHTML = badges();
+      const line = c.querySelector(".offline"); line.hidden = !l.offMls; line.innerHTML = offLine();
+      if (q("backOn")) c.querySelector(".backon").hidden = !l.offMls;
+    };
+    // anyway: the team said yes to the warning, so agents see this home this week while it's off the MLS.
+    let anyway = false;
     const settings = autosave(async () => {
       const days = dayBtns.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.day), instr = q("instr").value.split("\n"), access = q("access").value;
-      const res = await api("PUT", "/api/inventory/listings", { mls: l.mls, offered: q("offered").checked, priority: q("priority").checked, vacant: q("vacant").checked, days, instr, access });
+      const offered = q("offered").checked, offBox = q("offMarked"), mark = offBox && !offBox.disabled, backOn = q("backOn")?.value || null;
+      const offMlsOk = offered && (l.offMlsOk || anyway);
+      const res = await api("PUT", "/api/inventory/listings", { mls: l.mls, offered, priority: q("priority").checked, vacant: q("vacant").checked, days, instr, access,
+        offMlsOk, ...(q("backOn") && { backOn }), ...(mark && { offMarked: offBox.checked }) });
+      anyway = false;
       if (!res.ok) {
         // Put the switches back to what's saved; typed text stays so nothing is lost.
         q("offered").checked = l.offered; q("priority").checked = l.priority; q("vacant").checked = l.vacant; showDays(l.days);
+        if (mark) offBox.checked = !!l.offMls;
+        if (q("backOn")) q("backOn").value = l.offMls?.backOn || "";
         return toast(res.data.message || "Couldn't save. Your change was not applied.", true);
       }
-      Object.assign(l, { offered: q("offered").checked, priority: q("priority").checked, vacant: q("vacant").checked, days, instr: instr.map((s) => s.trim()).filter(Boolean), access });
+      // The team's own mark as the server now keeps it (offState in listings.mjs): ticked today, or cleared. A back-on
+      // date counts only after the home went off.
+      if (mark) l.offMls = offBox.checked ? l.offMls || { marked: todayIso(), backOn: null } : null;
+      if (l.offMls) l.offMls = { ...l.offMls, backOn: backOn && backOn > (l.offMls.since || l.offMls.marked || "") ? backOn : null };
+      Object.assign(l, { offered, priority: q("priority").checked, vacant: q("vacant").checked, days, instr: instr.map((s) => s.trim()).filter(Boolean), access, offMlsOk });
       c.classList.toggle("pri", l.priority);
-      c.querySelector(".badges").innerHTML = badges();
-      toast(`Saved ${place(l)}.`);
+      showOff();
+      toast(`Saved ${place(l)}.${l.offMls && l.offered && !l.offMlsOk ? " Agents can't see it while it's off the MLS." : ""}`);
       onSaved();
     });
     c.querySelectorAll(".toggles input").forEach((i) => { i.onchange = settings.now; });
+    // Publishing a home that's off the MLS, or showing a published one to agents, asks first.
+    const SHOW_ANYWAY = { body: "Agents will see it this week, tagged Not on the MLS, and can request open houses there." };
+    const askAnyway = async (doing) => (await offWarning(l, { ...SHOW_ANYWAY, ...doing })) && (anyway = true);
+    q("offered").onchange = async () => {
+      if (q("offered").checked && l.offMls && !l.offMlsOk && !(await askAnyway({ title: "Publish a home that's off the MLS?", ok: "Publish anyway" }))) {
+        q("offered").checked = false; return;
+      }
+      settings.now();
+    };
+    c.querySelector(".offline").onclick = async (e) => {
+      if (e.target.closest("[data-anyway]") && (await askAnyway({ title: "Show this home to agents?", ok: "Show to agents" }))) settings.now();
+    };
+    if (q("backOn")) q("backOn").onchange = settings.now;
     dayBtns.forEach((b) => { b.onclick = () => { b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); settings.now(); }; });
     ["instr", "access"].forEach((f) => { q(f).oninput = settings.soon; q(f).onblur = settings.flush; });
     if (editable) wireHomeEditor(c, l, d, { settings, badges, facts, cover });

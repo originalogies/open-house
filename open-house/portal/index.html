@@ -79,7 +79,7 @@ button{font:inherit;color:inherit}
 .card.noimg .fallback{display:block}
 .card.noimg img{display:none}
 .card .tl{position:absolute;top:12px;left:12px;right:120px;z-index:2;display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
-.card .flag{background:rgba(12,16,20,.82);color:#fff} /* "New Listing" or "Coming soon" */
+.card .flag{background:rgba(12,16,20,.82);color:#fff} /* "New Listing", "Coming soon" or "Not on the MLS" */
 /* The three rows sit the same distance apart: one gap, and every row's line box only as tall as its text. */
 .card .meta{display:flex;flex-direction:column;gap:8px;padding:16px 18px}
 .card .meta > *{line-height:1.15}
@@ -457,9 +457,10 @@ const blocked = (d,h) => isTaken(d,h) || isMine(d,h);
 const photoSrc = (img, size) => /^(https?:|\/)/.test(img) ? img : CDN + img + "?class=" + size;
 // Map query: coordinates for MLS listings, the address for team-added homes (they have none).
 const where = h => h.lat && h.lng ? `${h.lat},${h.lng}` : encodeURIComponent(`${h.addr}, ${h.city}, TX ${h.zip}`);
-// A card's flag: "Coming soon" for a home the team added before it's on the MLS, "New Listing" for one on the market
-// under 8 days. Agents don't see days on market itself; the team does, on Listings.
-const flagOf = h => h.teamAdded ? "Coming soon" : h.dom < 8 ? "New Listing" : "";
+// A card's flag: "Coming soon" for a home the team added before it's on the MLS, "Not on the MLS" for one taken off
+// it that the team still published, "New Listing" for one on the market under 8 days. Agents don't see days on
+// market itself; the team does, on Listings.
+const flagOf = h => h.teamAdded ? "Coming soon" : h.offMls ? "Not on the MLS" : h.dom < 8 ? "New Listing" : "";
 // "4 bds | 3 ba | 3,500 sqft", leaving out any number the listing doesn't have.
 const specsOf = h => [[h.bd, h.bd===1 ? "bd" : "bds"], [h.ba, "ba"], [h.sf && h.sf.toLocaleString("en-US"), "sqft"]]
   .filter(([n]) => n).map(([n,u]) => `<b>${n}</b> ${u}`).join('<span class="sep" aria-hidden="true">|</span>');
@@ -621,7 +622,7 @@ function openSheet(i, trigger){
   cur = homes[i]; day=null; sel=null; lastFocus=trigger;
   showGallery(cur);
   $("sTitle").textContent = cur.addr;
-  $("sSub").innerHTML = `${esc(cur.city)}, TX ${esc(cur.zip)}  |  ${cur.teamAdded ? "Not on the MLS yet" : "MLS# " + esc(cur.mls)}`
+  $("sSub").innerHTML = `${esc(cur.city)}, TX ${esc(cur.zip)}  |  ${cur.teamAdded ? "Not on the MLS yet" : cur.offMls ? "Not on the MLS right now" : "MLS# " + esc(cur.mls)}`
     + (cur.vacant ? `<span class="tip"><button type="button" class="vac" aria-describedby="vacTip">Vacant <i class="tip-i" aria-hidden="true">i</i></button><span class="tip-text" role="tooltip" id="vacTip">${VACANT_TIP}</span></span>` : "");
   $("sStats").innerHTML = `<div><b>${money(cur.price)}</b><span>List price</span></div>
     <div><b>${cur.bd} / ${cur.ba}</b><span>Beds / baths</span></div>

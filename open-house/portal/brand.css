@@ -73,6 +73,7 @@ select.field{appearance:none;-webkit-appearance:none;padding-right:38px;backgrou
 .pill.completed{background:var(--accent);color:var(--accent-soft)} /* the reverse of Approved: an approved open house that has ended */
 .pill.declined{background:var(--danger-soft);color:var(--danger)}
 .pill.priority{background:var(--priority);color:#fff}
+.pill.off{background:var(--danger-soft);color:var(--danger)} /* a home taken off the MLS (Listings) */
 .muted{color:var(--muted)}
 .fine{font-size:.85rem;color:var(--muted)}
 

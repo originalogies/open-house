@@ -153,12 +153,15 @@ async function load() {
   }
   // A home on the MLS needs one of two choices before it can be confirmed: the team entered it on the
   // MLS by hand, or the AI agent enters it (Start). A team-added home that isn't on the MLS yet has nothing to enter.
-  el(`<h1>Open house request</h1>${detailsOf(d, false)}${secondarySection(d)}
+  // A home the MLS has taken off can't take an open house there, so the AI agent isn't offered for it.
+  const mlsOff = !!d.offMls && !d.offMls.marked;
+  el(`<h1>Open house request</h1>${detailsOf(d, false)}${offBox(d, "Its open houses can't go on the MLS while it's off. You can still approve this one, or decline it.")}${secondarySection(d)}
     ${!d.onMls ? `<p class="muted">This home isn't on the MLS yet. Once it's linked to its MLS listing in the Admin Console, ${d.mode === "off" ? "enter approved open houses on the MLS by hand" : "approved open houses go to the AI agent"}.</p>`
       : `<fieldset class="how"><legend>How is this open house going on the MLS?</legend>
         <p class="muted" style="margin:0">Choose one to confirm the request.</p>
         <label class="opt"><input type="radio" name="how" value="manual"><span><b>Submitted manually</b><span class="muted">I've entered this open house on the MLS (NTREIS) myself.</span></span></label>
-        <label class="opt"><input type="radio" name="how" value="agent" ${d.agentReady ? "" : "disabled"}><span><b>Schedule Open House with AI Agent</b><span class="muted">${d.agentReady
+        <label class="opt"><input type="radio" name="how" value="agent" ${d.agentReady && !mlsOff ? "" : "disabled"}><span><b>Schedule Open House with AI Agent</b><span class="muted">${mlsOff
+          ? "Not available: the listing is off the MLS." : d.agentReady
           ? `The AI agent enters it on NTREIS for you and reports back here. It's approved once it's on the MLS.${d.mode === "dry_run" ? " Right now it runs as a <b>dry run</b>: it fills in the form but doesn't submit, so the request isn't approved this way." : ""}`
           : "Not available yet: the AI agent isn't connected."}</span></span></label>
       </fieldset><p class="muted" id="hint" hidden></p>`}
@@ -186,9 +189,20 @@ async function load() {
     $("msg").className = "err"; $("msg").textContent = j.message || (j.error === "already_answered" ? "Someone already answered this request." : "Something went wrong. Try again.");
     decline.disabled = false; approve.disabled = d.onMls && !method;
   };
-  approve.onclick = () => act("approve"); decline.onclick = () => declineView(d, details);
+  approve.onclick = async () => {
+    if (d.offMls && !(await OHDialog.confirm({ title: "Approve an open house at a home that's off the MLS?", ok: "Approve anyway",
+      body: `${d.address}: ${offText(d.offMls)}. It can't go on the MLS while the home is off it.` }))) return;
+    act("approve");
+  };
+  decline.onclick = () => declineView(d, details);
   bindSecondary(d);
 }
+
+// The home is off the MLS (offState in listings.mjs): "Off the MLS since Dec 7 (MLS status: Canceled), back about
+// Jan 7", or the team's own mark. Shown while the open house is still ahead.
+const fmtDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+const offText = (o) => `${o.marked ? `Marked off the MLS by the team on ${fmtDay(o.marked)}` : `Off the MLS${o.since ? ` since ${fmtDay(o.since)}` : ""}${o.status ? ` (MLS status: ${o.status})` : ""}`}${o.backOn ? `, back about ${fmtDay(o.backOn)}` : ""}`;
+const offBox = (d, what) => (d.offMls ? `<div class="box ask"><h2>This home is off the MLS</h2><p>${esc(offText(d.offMls))}. ${esc(what)}</p></div>` : "");
 
 const detailsOf = (d, withSecondary = true) => `<dl><dt>Property</dt><dd>${esc(d.address)} (${d.mls ? `MLS# ${esc(d.mls)}` : "MLS# not found"})</dd><dt>When</dt><dd>${esc(d.when)}</dd>
     <dt>Agent</dt><dd>${esc(d.agent)}${d.phone ? "<br>" + esc(d.phone) : ""}</dd>${d.secondary && withSecondary ? `<dt>Secondary agent</dt><dd>${esc(d.secondary)}</dd>` : ""}${d.addedBy ? `<dt>Added by</dt><dd>${esc(d.addedBy)} (George &amp; Noonan team)</dd>` : ""}${d.noEmails ? `<dt>Emails</dt><dd>Off: no confirmation emails are sent</dd>` : ""}${d.notes ? `<dt>Notes</dt><dd>${esc(d.notes)}</dd>` : ""}</dl>`;
@@ -446,6 +460,7 @@ function manage(d, details) {
   const hours = (sel, first, last) => Array.from({ length: (last - first) * 2 + 1 }, (_, i) => first + i / 2)
     .map((h) => `<option value="${h}" ${h === sel ? "selected" : ""}>${fmtH(h)}</option>`).join("");
   el(`<h1>${live ? "Approved open house" : "Cancelled open house"}</h1>${live ? detailsOf(d, false) : details}
+    ${live ? offBox(d, "If this open house isn't going ahead, cancel it below. Cancelling emails the agent.") : ""}
     ${live && d.cancelRequest ? cancelBox(d) : ""}
     <p>${d.decidedBy ? "Approved by " + esc(d.decidedBy) + ". " : ""}${d.cancelledBy ? "Cancelled by " + esc(d.cancelledBy) + "." : ""}</p>
     <h2>MLS</h2>
