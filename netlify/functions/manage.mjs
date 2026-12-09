@@ -1,6 +1,6 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
 import { getRequest, saveRequest, isTeam } from "../lib/requests.mjs";
-import { cancelRequest, changeRequest, keepRequest, setSecondary } from "../lib/actions.mjs";
+import { cancelRequest, changeRequest, keepRequest, setSecondary, setHost } from "../lib/actions.mjs";
 import { logEvent, byHand, desiredFor } from "../lib/mls.mjs";
 import { runSync } from "../lib/sync.mjs";
 import { isMlsNumber } from "../lib/homes.mjs";
@@ -15,6 +15,8 @@ const sendNow = () => runSync({ timeoutMs: NOW_TIMEOUT_MS }).catch((e) => consol
 // POST /api/manage { id, action: "cancel" }                 cancel it, or approve the agent's cancellation request (agent and team are emailed)
 // POST /api/manage { id, action: "keep" }                   turn down the agent's cancellation request (agent is emailed)
 // POST /api/manage { id, action: "secondary", secondary }   add, change or take off the secondary agent: { email, name }, or null
+// POST /api/manage { id, action: "host", agent, emailNew, emailFormer, note }   put another agent in as host: { email, name }
+//   (setHost in actions.mjs); emailNew and emailFormer default to true
 // POST /api/manage { id, action: "start" }                  send an open house scheduled with the AI agent to the bot now
 // POST /api/manage { id, action: "retry" }                  send a failed MLS job to the bot again
 export default async (req) => {
@@ -31,6 +33,7 @@ export default async (req) => {
   else if (b.action === "cancel") out = await cancelRequest(r, { ...user, team: true });
   else if (b.action === "keep") out = await keepRequest(r, user);
   else if (b.action === "secondary") out = await setSecondary(r, user, b.secondary || null);
+  else if (b.action === "host") out = await setHost(r, user, b.agent || null, { emailNew: b.emailNew !== false, emailFormer: b.emailFormer !== false, note: b.note });
   else if (b.action === "start") {
     // Only an open house that's approved (or being approved) with the AI agent has a job to send.
     if (!desiredFor(r) || !isMlsNumber(r.mls) || byHand(r)) return json(409, { error: "nothing_to_start", message: "This open house isn't scheduled with the AI agent." });

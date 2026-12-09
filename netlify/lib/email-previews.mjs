@@ -13,6 +13,7 @@ const SAMPLE_HOME = { mls: "21372196", addr: "6900 Rockingham Court", city: "Col
 const SAMPLE_INFO = { access: "Sample: lockbox on the front door, code 1234. The alarm is off.", instr: ["Sample: park on the street, not in the driveway."] };
 const AGENT = { name: "Jordan Sample", email: "jordan.sample@example.com" };
 const SECONDARY = { name: "Casey Sample", email: "casey.sample@example.com" }; // the secondary agent (requests.mjs)
+const FORMER = { name: "Robin Sample", email: "robin.sample@example.com" }; // the agent who was hosting, or the secondary agent before
 
 // [group, key, name, who gets it, when it's sent, build(sample, teamMember)]. Groups follow how an open house goes.
 // With the team's Google calendar on (gcal.mjs), the emails that carry the event are shown as they go then: no calendar
@@ -23,7 +24,7 @@ const EMAILS = [
     (r) => E.sendRequestReceived(r, "Pat Lee, 3:00 PM to 5:00 PM")],
   ["Request", "request-agent", "Request sent", "The agent", "Right after they request it, so they know the team has it.", (r) => E.sendRequestSent(r)],
   ["Approved", "confirmed", "Confirmed", "The agent, the secondary agent and the team, plus the team calendar",
-    "The team approves the request (with the AI agent, once it's on the MLS). It has the access details and a calendar invite. A secondary agent the team adds after that gets it on their own.", (r) => E.sendConfirmed(r, google())],
+    "The team approves the request (with the AI agent, once it's on the MLS). It has the access details and a calendar invite. A secondary agent the team adds after that, or an agent they put in as host, gets it on their own.", (r) => E.sendConfirmed(r, google())],
   ["Denied", "declined", "Declined", "The agent", "The team declines the request, with their reason when they give one.", (r) => E.sendDeclined(r)],
   ["Reminder", "reminder", "Reminder", "The agent, the secondary agent and the team", "9:00 AM the day before the open house. It has the access details.", (r) => E.sendReminder(r)],
   ["Feedback requested", "feedback-ask", "Feedback request", "The agent", "As the open house ends, with a link to the feedback form.",
@@ -38,9 +39,15 @@ const EMAILS = [
     "The team cancels an approved open house. The event comes off the agents' calendars.", (r, by) => E.sendCancelled(r, by, false, google())],
   ["Changes and cancellations", "secondary-changed", "Secondary agent changed", "The agent, plus the team calendar",
     "The team adds, changes or takes off the secondary agent on an approved open house that's still to come. The event's guests change with it.",
-    (r, by) => E.sendSecondaryChanged(r, { name: "Robin Sample", email: "robin.sample@example.com" }, by, google())],
+    (r, by) => E.sendSecondaryChanged(r, FORMER, by, google())],
   ["Changes and cancellations", "secondary-removed", "Taken off as secondary agent", "The secondary agent taken off",
     "The team takes the secondary agent off, or puts someone else in their place. The event comes off their calendar.", (r, by) => E.sendSecondaryRemoved(r, SECONDARY, by, google())],
+  ["Changes and cancellations", "host-changed", "Hosting agent changed", "The secondary agent and the team, plus the team calendar",
+    "The team puts another agent in as host of an approved open house that's still to come. The event's guests change with it, and the new host gets the Confirmed email when the team chooses.",
+    (r, by) => E.sendHostChanged(r, FORMER, by, { ...google(), confirmed: true })],
+  ["Changes and cancellations", "host-removed", "Moved to another agent", "The agent who was hosting",
+    "The team puts another agent in as host and chooses to tell the one who was hosting, with their note when they write one. Once it's approved the event comes off their calendar.",
+    (r, by) => E.sendHostRemoved(r, FORMER, by, "Sample: you asked to step away from this one, so Jordan is taking it.", google())],
   ["Changes and cancellations", "withdrawn", "Withdrawn", "The agent and the team", "The team withdraws a request before it's approved.", (r, by) => E.sendWithdrawn(r, by, false)],
   ["Changes and cancellations", "cancel-requested", "Cancellation request", "The team", "An agent asks to cancel their open house or request.", (r) => E.sendCancelRequested(r)],
   ["Changes and cancellations", "cancel-kept", "Still on", "The agent", "The team keeps the open house after the agent asked to cancel.", (r, by) => E.sendCancelKept(r, by)],

@@ -1,5 +1,7 @@
-import { saveRequest, listRequests, holdsSlot, overlaps, cleanSecondary } from "./requests.mjs";
-import { sendUpdated, sendCancelled, sendWithdrawn, sendCancelRequested, sendCancelKept, sendConfirmed, sendSecondaryChanged, sendSecondaryRemoved } from "./email.mjs";
+import { saveRequest, listRequests, holdsSlot, overlaps, cleanSecondary, cleanHost, isHost, isSecondary, knownAgents } from "./requests.mjs";
+import { sendUpdated, sendCancelled, sendWithdrawn, sendCancelRequested, sendCancelKept, sendConfirmed, sendSecondaryChanged, sendSecondaryRemoved,
+  sendHostRemoved, sendHostChanged } from "./email.mjs";
+import { getRoster, rosterMatch, fmtPhone } from "./texts.mjs";
 import { endMs } from "./feedback.mjs";
 import { checkChange, checkCancel, checkCancelRequest, openCancelRequest, dayKeyOf } from "./changes.mjs";
 import { logEvent, mode, byHand, desiredFor, agentReady } from "./mls.mjs";
@@ -147,6 +149,75 @@ export async function setSecondary(r, user, input) {
     await sendSecondaryChanged(r, old, user.name, { google });
   } catch (e) { console.error("email failed", e.message); return { status: 502, error: "email_failed", message: "Saved, but an email failed to send." }; }
   return { status: 200, ok: true };
+}
+
+// Team puts another agent in as host of a pending or approved open house (POST /api/manage "host", from its request
+// page), say when the agent can't make it and someone else takes over. Like the secondary agent, the team may name
+// anyone. When the new host is the secondary agent the two swap: the agent who was hosting becomes the secondary agent.
+// Everything that follows the host follows the new one: the Reminder and its text, the feedback request, My Requests,
+// reports. An open cancellation request from the agent who was hosting is closed.
+// While it's approved and still to come (and email confirmations are on), the team picks two emails: the
+// confirmation with the access details and calendar invite to the new host (`emailNew`), and a note to the agent who
+// was hosting (`emailFormer`, with the team's optional `note`, and a calendar cancellation unless they stay on as the
+// secondary agent). The secondary agent, if any, and the team are told either way. Before approval only the note can
+// go; the new host gets the confirmation when it's approved. After it ends, or with email confirmations off, the
+// change is only recorded. Returns { status, ok } with a `message` when the new host is on another open house then.
+export async function setHost(r, user, input, { emailNew = true, emailFormer = true, note = "" } = {}) {
+  if (!["pending", "approved"].includes(r.status)) return { status: 409, error: "cannot_change", message: `This open house was ${r.status}, so its agent can't change.` };
+  const { host, error } = cleanHost(input);
+  if (error) return { status: 400, error: "invalid_host", message: error };
+  const old = { email: String(r.agent.email || "").toLowerCase(), name: r.agent.name };
+  if (host.email === old.email && host.name === old.name) return { status: 200, ok: true };
+  note = String(note || "").trim().slice(0, 500);
+
+  // Only the name changes (it was typed wrong): recorded, nobody is emailed.
+  if (host.email === old.email) {
+    r.agent = { ...r.agent, name: host.name };
+    await saveRequest(r);
+    await logEvent(r.id, "host", { note: `Name corrected to ${host.name}` }, user.email);
+    return { status: 200, ok: true };
+  }
+
+  const all = await listRequests(), swapped = r.secondary?.email === host.email, approved = r.status === "approved";
+  const quiet = r.sendEmails === false, ended = Date.now() >= endMs(r), live = approved && !quiet && !ended;
+  const tellFormer = !!emailFormer && !quiet && !ended, confirmNew = live && !!emailNew;
+  r.agent = host;
+  r.phone = await phoneOf(host, all);
+  if (swapped) r.secondary = old; // the agent who was hosting stays on as the secondary agent
+  const closed = openCancelRequest(r);
+  if (closed) Object.assign(r.cancelRequest, { outcome: "moved", decidedAt: Date.now(), decidedBy: user.email, decidedByName: user.name });
+  if (live) r.seq = (r.seq || 0) + 1; // the calendar event's guests changed
+  await saveRequest(r);
+
+  const emailed = quiet ? ["Nobody was emailed: email confirmations are off"] : ended ? ["Nobody was emailed: the open house has ended"] : [
+    approved && (confirmNew ? `${host.name} was emailed the confirmation` : `${host.name} wasn't emailed the confirmation`),
+    !approved && `${host.name} gets the confirmation once it's approved`,
+    tellFormer ? `${old.name} was told` : `${old.name} wasn't emailed`,
+  ];
+  await logEvent(r.id, "host", { note: [`${old.name} replaced by ${host.name}`, swapped && `${old.name} is now the secondary agent`,
+    closed && `${old.name}'s cancellation request is closed`, ...emailed, note && `Note: ${note}`].filter(Boolean).join(". ") }, user.email);
+
+  // The calendar event's guests follow. Google emails them only when both emails go, so an email the team turned off
+  // doesn't reach that agent from Google instead; the emails that do go then carry the calendar file.
+  const notify = confirmNew && tellFormer;
+  const cal = approved ? await syncCalendar(r, { notify, by: user.email }) : null;
+  const google = notify && !!cal?.ok;
+  try {
+    if (confirmNew) await sendConfirmed(r, { to: [host.email], google });
+    if (tellFormer) await sendHostRemoved(r, old, user.name, note, { google, swapped });
+    if (live) await sendHostChanged(r, old, user.name, { google, swapped, confirmed: confirmNew });
+  } catch (e) { console.error("email failed", e.message); return { status: 502, error: "email_failed", message: "Saved, but an email failed to send." }; }
+  const busy = !ended && all.find((x) => x.id !== r.id && ["pending", "approved"].includes(x.status) && x.iso === r.iso && x.from < r.to && r.from < x.to
+    && (isHost(x, host.email) || isSecondary(x, host.email)));
+  return { status: 200, ok: true, ...(busy && { message: `Heads up: ${host.name} is also on the open house at ${busy.listing.addr}, ${fmtRange(busy.from, busy.to)}, that day.` }) };
+}
+
+// The new host's phone, for the emails and the calendar event: the newest one on their own requests, else the roster's.
+async function phoneOf(who, all) {
+  const known = knownAgents(all).find((p) => p.email === who.email)?.phone;
+  if (known) return known;
+  const roster = await getRoster().catch(() => ({ agents: [] }));
+  return fmtPhone(rosterMatch(roster, who)?.phone) || "";
 }
 
 // Team turns down the agent's cancellation request; the open house stays as it is.

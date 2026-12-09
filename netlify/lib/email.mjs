@@ -250,6 +250,43 @@ export const sendSecondaryRemoved = (req, old, byName, { google = false } = {}) 
   });
 };
 
+// The team put another agent in as host (setHost in actions.mjs; `swapped`: the new host was the secondary agent, and
+// the one who was hosting is the secondary agent now). The new host gets the Confirmed email (sendConfirmed with `to`);
+// these tell the rest.
+// -> the agent who was hosting, with the team's note when they wrote one. Once it's approved it comes with a calendar
+// cancellation for them, or the updated invite when they stay on as the secondary agent; before approval there's no event.
+export const sendHostRemoved = (req, old, byName, note, { google = false, swapped = false } = {}) => {
+  const l = req.listing, esc = Handlebars.escapeExpression, approved = req.status === "approved", now = req.agent.name;
+  const P = "font-family:Arial,sans-serif;font-size:15px;line-height:23px;color:#16202A;", para = (html, gap = 14) => `<p style="${P}margin:0 0 ${gap}px;">${html}</p>`;
+  const team = `The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""}`;
+  const what = approved
+    ? (swapped ? `${team} made ${esc(now)} the hosting agent on your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}. You're still on it as the secondary agent, so the access details you have still apply.`
+      : `${team} moved your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} to ${esc(now)}, who is hosting it now. You don't need to be there.`)
+    : `${team} moved your open house request for ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} to ${esc(now)}.${swapped ? " You're still on it as the secondary agent." : " No action is needed."}`;
+  const wrote = note ? `<div style="${P}margin:0 0 14px;padding:12px 16px;background:#F4F5F3;border-left:3px solid #9A7A3A;border-radius:4px;"><b>${esc(byName || "The team")} wrote:</b><br>${esc(note).replace(/\n/g, "<br>")}</div>` : "";
+  const cal = !approved ? "" : swapped ? (google ? "Google Calendar has updated the event's guests. " : "The attached calendar invite updates the event. ")
+    : google ? "Google Calendar has taken it off your calendar. " : "The attached file removes it from your calendar. ";
+  return send({
+    to: old.email, replyTo: TEAM_TO()[0],
+    subject: approved ? `Update: ${now} is now hosting the open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`
+      : `Update on your open house request: ${place(l)}, ${when(req.iso, req.from, req.to)}`,
+    html: para(`Hi ${esc(firstOf(old.name))},<br><br>${what}`) + wrote + para(`${cal}Reply to this email with any questions.`, 0),
+    attachments: approved ? calendarFile(swapped ? req : { ...req, status: "cancelled", agent: old }, google) : undefined,
+  });
+};
+// -> the secondary agent (unless that's the agent who was hosting, who has their own email) and the team, plus the team
+// calendar, with the calendar invite's updated guests. `confirmed`: the new host was sent the confirmation.
+export const sendHostChanged = (req, old, byName, { google = false, swapped = false, confirmed = false } = {}) => {
+  const l = req.listing, esc = Handlebars.escapeExpression, sec = !swapped && req.secondary?.email ? req.secondary : null;
+  return send({
+    to: withCalendar([...(sec ? [sec.email] : []), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    subject: `Hosting agent changed: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
+    html: plain(`${sec ? `Hi ${esc(firstOf(sec.name))},<br><br>` : ""}The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} changed the hosting agent on the open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} from ${esc(old.name)} to ${esc(req.agent.name)}.${swapped ? ` ${esc(old.name)} stays on as the secondary agent.` : sec ? " You're still the secondary agent." : ""}${confirmed ? ` ${esc(firstOf(req.agent.name))} has been sent the confirmation with the access details.` : ""}<br><br>
+      ${google ? "Google Calendar has updated the event's guests." : "The attached calendar invite updates the event."} Reply to this email with any questions.`),
+    attachments: calendarFile(req, google),
+  });
+};
+
 // Team withdrew a request before approving it (atRequest: because the agent asked) -> agent + team.
 export const sendWithdrawn = (req, byName, atRequest) => {
   const l = req.listing, esc = Handlebars.escapeExpression;

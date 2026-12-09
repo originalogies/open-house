@@ -1,6 +1,6 @@
 # Open House Portal: project summary
 
-Last updated: 2026-12-02
+Last updated: 2026-12-09
 
 This document records what has been built, how it fits together, how it is configured, and what is still open. For day-to-day usage see `open-house/README.md`; for email template fields see `open-house/emails/README.md`.
 
@@ -64,6 +64,7 @@ Live site: https://open-house.synergyrealtors.com/ (Netlify, deploys automatical
 **Changes and cancellations**
 - Agents can't cancel on their own. They send a cancellation request for their own pending or approved request until the open house starts (the weekly cutoff doesn't apply). The team gets an email like a new booking and approves the cancellation or keeps the open house. Time changes go through the team.
 - The team can change the date or hours of an approved open house, or cancel it, from the request page (cancel also from the Admin Console). The agent gets an Updated email with a calendar invite that updates the same event, or a calendar cancellation (with the Google calendar on, Google moves or removes the event instead; see below). The reminder is re-sent for a new date.
+- **Change the hosting agent (Dec 2026):** the team puts another agent in as host from the request page's Hosting agent section (pending or approved; `setHost` in `netlify/lib/actions.mjs`, POST `/api/manage` `{ action: "host", agent, emailNew, emailFormer, note }`). They pick from the same list as the secondary agent, or type anyone. Picking the secondary agent swaps the two: the agent who was hosting becomes the secondary agent. While it's approved and still to come, two boxes (both ticked to start) choose whether the new host gets the Confirmed email (access details, calendar invite) and whether the agent who was hosting is told ("Moved to another agent", with a calendar cancellation, or the updated invite when they stay on as the secondary agent). The team's optional note goes in that email and in History. The secondary agent and the team get "Hosting agent changed" either way. Before approval only the note can go; the new host gets the confirmation when it's approved. After it ends, or with email confirmations off, it's only recorded. The Google calendar event's guests follow, and Google emails them only when both boxes are ticked (otherwise the emails carry the calendar file). Everything that follows the host follows the new one: Reminder and texts, feedback request, My Requests, reports; their phone comes from their own requests, else the agent roster. An open cancellation request from the agent who was hosting is closed (`outcome: "moved"`). The MLS entry doesn't name the agent, so nothing changes there. Saving warns when the new host is on another open house at those hours.
 - Every action and every MLS bot result is logged (Netlify Blobs store `open-house-audit`) and shown as History on the request page.
 
 **Requests and email**

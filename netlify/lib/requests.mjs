@@ -48,6 +48,14 @@ export function cleanSecondary(b, hostEmail, directory = null) {
   return { secondary: { email, name } };
 }
 
+// Checks the agent the team puts in as host instead (setHost in actions.mjs): { email, name }, from the list or typed
+// in. Returns { host } or { error }.
+export function cleanHost(b) {
+  const email = normalizeEmail(b?.email), name = String(b?.name || "").trim().slice(0, 80);
+  if (!email || !name) return { error: "Enter the new agent's name and email." };
+  return { host: { email, name } };
+}
+
 // One agent's requests, every weekend and status, newest open house first: the ones they asked for (role "host") and
 // the ones they're the secondary agent on (role "secondary"; only once approved or still waiting, never one that was
 // declined or expired, which never involved them).

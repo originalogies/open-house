@@ -11,7 +11,7 @@ test("every email previews, and nothing is sent", async () => {
     const { emails } = await emailPreviews("Kelly Cawyer");
     assert.deepEqual([...new Set(emails.map((e) => e.group))],
       ["Request", "Approved", "Denied", "Reminder", "Feedback requested", "Feedback received", "Changes and cancellations", "Alerts for the team"]);
-    assert.equal(emails.length, 17);
+    assert.equal(emails.length, 19);
     for (const e of emails) assert.ok(e.subject && e.html.length > 100 && e.to && e.when, e.key);
     const by = Object.fromEntries(emails.map((e) => [e.key, e]));
     assert.match(by.confirmed.subject, /^Confirmed: open house at /);

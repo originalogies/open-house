@@ -44,6 +44,10 @@ export default async (req) => {
       secondaryAgent: r.secondary ? { name: r.secondary.name, email: r.secondary.email } : null,
       // What changing the secondary agent emails (setSecondary in actions.mjs): now, once approved, or nothing.
       secondaryEmails: r.status === "pending" ? "on_approval" : r.sendEmails === false ? "off" : Date.now() >= endMs(r) ? "ended" : "now",
+      // Changing the hosting agent (setHost in actions.mjs): which emails it can send. "now": the confirmation to the
+      // new host and a note to the one who was hosting; "pending": only the note; "ended" and "off": none.
+      hostAgent: { name: r.agent.name, email: r.agent.email },
+      hostEmails: r.sendEmails === false ? "off" : Date.now() >= endMs(r) ? "ended" : r.status === "pending" ? "pending" : "now",
       cancelledBy: r.cancelledByName || null, addedBy: r.addedBy?.name || null, mode: mode(), onMls: isMlsNumber(r.mls),
       agentReady: agentReady(), method: r.mlsMethod || null, byHand: byHand(r),
       approving: r.approving ? { at: r.approving.at, byName: r.approving.byName } : null, emailFailed: !!r.confirmEmailFailed, noEmails: r.sendEmails === false,
