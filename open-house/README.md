@@ -25,6 +25,17 @@ Weekly open house request system for George & Noonan Real Estate Group listings 
 - Agents can submit more than one request per listing; overlapping hours are blocked.
 - Gate, lockbox and alarm codes appear only in the Confirmed and Reminder emails, never on the portal or in request emails.
 
+## Open House Finder
+
+`/open-house-finder/` shows every open house on the MLS, not just George & Noonan's, for the cities and neighborhoods an agent picks. It's live from Repliers through `/api/finder` and `/api/finder/options` (`netlify/lib/finder.mjs`). Any signed-in agent who has signed the agreement can use it.
+
+- **Cities.** Pick one or many. The priority cities (Southlake, Colleyville, Grapevine, Northlake, Westlake, Roanoke, Trophy Club) show first, and any NTREIS city can be added.
+- **Neighborhoods.** Optional. These are MLS subdivision names, and only ones with an open house in the chosen dates are listed.
+- **Filters.** This weekend by default, or the next 7 days, or custom dates up to 31 days. For sale, for lease or both. Public or broker opens. Time of day, price, beds and baths.
+- **Results.** A list grouped by day plus a map. George & Noonan listings are flagged with a link to request hosting them.
+- **Tour.** Agents check open houses to build a Google Maps driving route (up to 10 stops a day). They can also share a plain-text list to copy or text to a client. There's no public share page.
+- **Times.** Repliers sends open house times in UTC. The page shows them in Central time, and deleted entries are left out.
+
 ## Prototype notes
 
 The portal uses sample time blocks, a sample sign-in and sample instructions. Listing data comes from NTREIS via the Repliers API. Listing photos load from the Repliers CDN and the map from a Google Maps embed. Production should load listings, availability and requests from the agent server.

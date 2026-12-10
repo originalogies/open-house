@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>/* The light or dark look picked from the avatar menu (nav.js), set before the page paints. */try{var t=localStorage.getItem("ohTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<meta name="robots" content="noindex">
+<title>Open House Finder | Synergy Realty</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="George &amp; Noonan Real Estate Group">
+<meta property="og:title" content="Open House Finder">
+<meta property="og:description" content="Every open house on the MLS in the cities and neighborhoods you pick, with a tour route for your buyers.">
+<meta property="og:url" content="https://open-house.synergyrealtors.com/open-house-finder/">
+<meta property="og:image" content="https://open-house.synergyrealtors.com/og-image.jpg?v=2">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="/favicon.png?v=2">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/nav.css">
+<link rel="stylesheet" href="/dialog.css">
+<style>
+/* Open House Finder: every open house on the MLS (not just George & Noonan's) in the cities and neighborhoods an
+   agent picks. Data: /api/finder and /api/finder/options (netlify/lib/finder.mjs), live from Repliers. */
+.signed-out .wrap{visibility:hidden}
+.fz{padding:18px;margin-bottom:18px}
+.fz-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 18px}
+.fz .label{margin:0 0 6px}
+.fz-sec+.fz-sec{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--surface);font-size:.9rem;font-weight:600;cursor:pointer;color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip .n{font-weight:500;opacity:.7;font-size:.8rem}
+.chip .x{font-size:1.05rem;line-height:1;opacity:.8}
+.city-add{display:flex;gap:8px;margin-top:10px;max-width:420px}
+.city-add .field{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:8px 14px;min-height:40px;font-weight:600;font-size:.9rem;color:var(--muted);cursor:pointer}
+.seg button{white-space:nowrap}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+.dates{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.dates input{max-width:170px}
+.checks{display:flex;flex-wrap:wrap;gap:8px 18px;min-height:40px;align-items:center}
+.hoods{margin-top:4px}
+.hoods summary{cursor:pointer;font-weight:600;font-size:.92rem;padding:6px 0}
+.hood-box{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}
+.hood-list{max-height:240px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 14px;margin-top:8px}
+.hood-list .check{padding:5px 0;font-size:.9rem}
+.hood-list .n{color:var(--muted);font-size:.8rem}
+.fz-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
+
+.res-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 12px}
+.res-head h2{font-family:var(--serif);font-weight:500;font-size:1.35rem;margin:0}
+.view-toggle{display:none}
+.results{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;margin-bottom:110px}
+#map{position:sticky;top:84px;height:calc(100vh - 110px);min-height:420px;border-radius:14px;border:1px solid var(--line);z-index:0}
+.day h3{font-family:var(--serif);font-weight:500;font-size:1.2rem;margin:18px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.day:first-child h3{margin-top:0}
+.oh{display:grid;grid-template-columns:auto 112px 1fr;gap:12px;align-items:start;padding:12px;margin-bottom:10px}
+.oh.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.oh .pick{width:22px;height:22px;margin-top:4px;accent-color:var(--accent);cursor:pointer}
+.oh .ph{width:112px;height:84px;border-radius:8px;background:var(--photo);object-fit:cover}
+.oh .t{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-weight:700;font-size:.92rem}
+.oh .a{font-family:var(--serif);font-size:1.12rem;font-weight:500;line-height:1.2;margin:4px 0 2px;cursor:pointer}
+.oh .a:hover{text-decoration:underline}
+.oh .w{font-size:.86rem;color:var(--muted)}
+.oh .p{font-weight:700}
+.pill.broker{background:var(--brass-soft);color:var(--brass)}
+.pill.lease{background:var(--accent-soft);color:var(--accent)}
+.pill.gn{background:var(--ink);color:var(--bg)}
+.oh .gnlink{font-size:.85rem;font-weight:600}
+.empty{color:var(--muted);padding:28px 0}
+.err{color:var(--danger)}
+
+.tray{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(8,12,16,.12);padding:12px 0 calc(12px + env(safe-area-inset-bottom))}
+.tray .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.tray .sum{font-weight:600}
+.tray .sum span{display:block;font-weight:400;font-size:.85rem;color:var(--muted)}
+.tray .acts{display:flex;gap:8px;flex-wrap:wrap}
+.share-dlg a.ohd-btn{text-decoration:none}
+.share-dlg textarea{width:100%;min-height:260px;font:inherit;font-size:.9rem;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical}
+.route-list{list-style:none;padding:0;margin:12px 0 0}
+.route-list li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.leaflet-popup-content{font-family:var(--sans);font-size:.88rem}
+.leaflet-popup-content b{font-family:var(--serif);font-size:1rem;font-weight:500}
+.mk{width:26px;height:26px;border-radius:50%;background:var(--accent);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);color:#fff;font:700 11px/22px var(--sans);text-align:center}
+.mk.gn{background:#16202A}
+.mk.sel{background:var(--brass);transform:scale(1.2)}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;color:var(--muted)}
+@media (max-width:999px){
+  .results{grid-template-columns:1fr}
+  .view-toggle{display:inline-flex}
+  .results[data-view="list"] #map{display:none}
+  .results[data-view="map"] .list{display:none}
+  #map{position:relative;top:0;height:calc(100vh - 220px)}
+}
+@media (max-width:600px){
+  .seg button{padding:8px 10px;font-size:.86rem}
+  .oh{grid-template-columns:auto 76px 1fr;gap:10px}
+  .oh .ph{width:76px;height:60px}
+}
+</style>
+</head>
+<body class="signed-out" data-page="finder">
+<header class="topnav" id="topnav">
+  <div class="wrap topnav-bar">
+    <a class="topnav-brand" href="/"><img class="logo-light" src="/gn-logo.png" alt="George &amp; Noonan Real Estate Group"><img class="logo-dark" src="/gn-logo-white.png" alt="George &amp; Noonan Real Estate Group"><span class="topnav-label">Open House Portal</span></a>
+  </div>
+</header>
+<div class="wrap">
+  <section class="intro">
+    <h1>Open House Finder</h1>
+    <p class="sub">Every open house on the MLS in the cities and neighborhoods you pick. Check the homes you want to see, then get a driving route or a list to text your buyer.</p>
+  </section>
+
+  <section class="card fz" aria-label="Search">
+    <div class="fz-sec">
+      <span class="label">Cities</span>
+      <div class="chips" id="cityChips"></div>
+      <form class="city-add" id="cityAdd">
+        <input class="field" id="cityInput" list="cityList" placeholder="Add any NTREIS city…" autocomplete="off" aria-label="Add a city">
+        <datalist id="cityList"></datalist>
+        <button class="btn ghost small" type="submit">Add</button>
+      </form>
+      <details class="hoods" id="hoods">
+        <summary id="hoodSum">Neighborhoods (optional)</summary>
+        <div class="hood-box">
+          <p class="fine" style="margin:0">Only neighborhoods with an open house in your dates are listed. Picking any narrows the search to those neighborhoods.</p>
+          <input class="field" id="hoodFilter" placeholder="Filter neighborhoods…" style="margin-top:8px" aria-label="Filter neighborhoods">
+          <div class="hood-list" id="hoodList"></div>
+          <button type="button" class="link" id="hoodClear" style="margin-top:8px">Clear neighborhoods</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="fz-sec">
+      <div class="fz-row">
+        <div>
+          <span class="label">Dates</span>
+          <div class="dates">
+            <div class="seg" id="dateSeg"><button type="button" data-v="weekend">This weekend</button><button type="button" data-v="week">Next 7 days</button><button type="button" data-v="custom">Custom</button></div>
+          </div>
+          <div class="dates" id="customDates" style="margin-top:8px" hidden>
+            <input class="field" type="date" id="from" aria-label="From"> <span class="muted">to</span> <input class="field" type="date" id="to" aria-label="To">
+          </div>
+        </div>
+        <div>
+          <span class="label">Listing type</span>
+          <div class="seg" id="typeSeg"><button type="button" data-v="sale">For sale</button><button type="button" data-v="lease">For lease</button><button type="button" data-v="both">Both</button></div>
+        </div>
+        <div>
+          <span class="label">Open house type</span>
+          <div class="seg" id="ohSeg"><button type="button" data-v="public">Public</button><button type="button" data-v="broker">Broker</button><button type="button" data-v="both">Both</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fz-sec">
+      <div class="fz-row">
+        <div>
+          <span class="label">Time of day</span>
+          <div class="checks" id="timeChecks">
+            <label class="check"><input type="checkbox" value="morning"> Morning</label>
+            <label class="check"><input type="checkbox" value="afternoon"> Afternoon</label>
+            <label class="check"><input type="checkbox" value="evening"> Evening</label>
+          </div>
+        </div>
+        <div>
+          <span class="label">Price</span>
+          <div style="display:flex;gap:8px">
+            <select class="field" id="minPrice" aria-label="Minimum price"></select>
+            <select class="field" id="maxPrice" aria-label="Maximum price"></select>
+          </div>
+        </div>
+        <div>
+          <span class="label">Beds and baths</span>
+          <div style="display:flex;gap:8px">
+            <select class="field" id="beds" aria-label="Minimum bedrooms"><option value="">Any beds</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+            <select class="field" id="baths" aria-label="Minimum bathrooms"><option value="">Any baths</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="fz-foot">
+      <span class="fine">Live from NTREIS. Times are Central.</span>
+      <button type="button" class="link" id="reset">Reset filters</button>
+    </div>
+  </section>
+
+  <div class="res-head">
+    <h2 id="resTitle" aria-live="polite">Pick a city to see its open houses</h2>
+    <div class="seg view-toggle" id="viewSeg"><button type="button" data-v="list" aria-pressed="true">List</button><button type="button" data-v="map">Map</button></div>
+  </div>
+  <div class="results" id="results" data-view="list">
+    <div class="list" id="list"></div>
+    <div id="map" role="region" aria-label="Map of open houses"></div>
+  </div>
+  <footer>Synergy Realty, LLC, 221 E Southlake Blvd, Suite 100, Southlake, TX 76092. Listing data from NTREIS via Repliers. Confirm times with the listing agent before you go.</footer>
+</div>
+
+<div class="tray" id="tray" hidden>
+  <div class="wrap">
+    <div class="sum" id="traySum"></div>
+    <div class="acts">
+      <button type="button" class="btn ghost small" id="trayClear">Clear</button>
+      <button type="button" class="btn ghost small" id="trayRoute">Tour route</button>
+      <button type="button" class="btn small" id="trayShare">Share with client</button>
+    </div>
+  </div>
+</div>
+
+<div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle" hidden>
+  <div class="gate-card">
+    <img class="logo logo-light" src="/gn-logo.png" alt="George &amp; Noonan Real Estate Group">
+    <img class="logo logo-dark" src="/gn-logo-white.png" alt="George &amp; Noonan Real Estate Group">
+    <h2 id="gateTitle">Sign in to find open houses</h2>
+    <p>Use your Google account. Access is limited to approved Synergy agents.</p>
+    <div id="gBtn"></div>
+    <p class="gate-msg" id="gateMsg" role="alert" hidden></p>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/nav.js"></script>
+<script src="/dialog.js"></script>
+<script src="/auth.js"></script>
+<script>
+const CDN = "https://cdn.repliers.io/";
+const MAX_STOPS = 10; // Google Maps directions take the destination plus 9 stops on the way
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (n) => "$" + Number(n || 0).toLocaleString("en-US");
+const priceOf = (l) => money(l.price) + (l.lease ? "/mo" : "");
+const hour = (h) => { const w = Math.floor(h), m = Math.round((h - w) * 60); return `${w % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""} ${w >= 12 ? "PM" : "AM"}`; };
+const span = (x) => { const a = hour(x.from), b = hour(x.to); return a.slice(-2) === b.slice(-2) ? `${a.slice(0, -3)}–${b}` : `${a}–${b}`; };
+const specs = (l) => [l.bd && `${l.bd} bd`, l.ba && `${l.ba} ba`, l.sf && `${l.sf.toLocaleString("en-US")} sf`].filter(Boolean).join(" · ");
+const dayName = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" });
+const fullAddr = (l) => `${l.addr}, ${l.city}, TX ${l.zip}`;
+const keyOf = (l, x) => `${l.mls}|${x.iso}|${x.from}`;
+function toast(text, err) { const t = $("toast"); t.textContent = text; t.className = "show" + (err ? " err" : ""); clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = ""), 2600); }
+
+// ---- State, kept in the address so a search can be bookmarked or reopened --------------------
+const PRICES = [250000, 500000, 750000, 1000000, 1500000, 2000000, 3000000, 5000000];
+const DEFAULTS = { city: ["Southlake"], hood: [], range: "weekend", from: "", to: "", type: "sale", oh: "both", time: [], minPrice: "", maxPrice: "", beds: "", baths: "" };
+// The cities George & Noonan work in most (PRIORITY_CITIES in netlify/lib/finder.mjs), shown before the options load.
+const PRIORITY = ["Southlake", "Colleyville", "Grapevine", "Northlake", "Westlake", "Roanoke", "Trophy Club"];
+let state = readState(), opts = { cities: PRIORITY.map((name) => ({ name, priority: true })), hoods: [] }, data = null, me = null;
+const picked = new Map(); // keyOf -> { l, x }: the open houses checked for the tour
+
+function readState() {
+  const q = new URLSearchParams(location.search), s = structuredClone(DEFAULTS);
+  const split = (v) => (v ? v.split("|").filter(Boolean) : []);
+  if (q.has("city")) s.city = split(q.get("city"));
+  s.hood = split(q.get("hood"));
+  s.time = split(q.get("time"));
+  for (const k of ["range", "from", "to", "type", "oh", "minPrice", "maxPrice", "beds", "baths"]) if (q.get(k)) s[k] = q.get(k);
+  if (!["weekend", "week", "custom"].includes(s.range)) s.range = "weekend";
+  return s;
+}
+function writeState() {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(state)) {
+    const val = Array.isArray(v) ? v.join("|") : v;
+    if (val && JSON.stringify(v) !== JSON.stringify(DEFAULTS[k])) q.set(k, val);
+    else if (k === "city" && !v.length) q.set("city", "");
+  }
+  if (state.range !== "custom") { q.delete("from"); q.delete("to"); }
+  history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : ""));
+}
+const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
+const plusDays = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function dates() {
+  if (state.range === "week") return { from: todayIso(), to: plusDays(todayIso(), 6) };
+  if (state.range === "custom" && state.from && state.to) return { from: state.from, to: state.to };
+  return opts.weekend || {};
+}
+function apiQuery(extra = {}) {
+  const d = dates(), q = new URLSearchParams();
+  if (state.city.length) q.set("city", state.city.join("|"));
+  if (d.from) q.set("from", d.from);
+  if (d.to) q.set("to", d.to);
+  q.set("type", state.type);
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  return q;
+}
+
+// ---- Filters ---------------------------------------------------------------------------------
+function seg(id, key, after) {
+  const el = $(id);
+  const paint = () => el.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state[key])));
+  el.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state[key] = b.dataset.v; paint(); after?.(); });
+  paint();
+}
+function paintCities() {
+  const priority = opts.cities.filter((c) => c.priority).map((c) => c.name);
+  const names = [...new Set([...priority, ...state.city])];
+  const count = (n) => opts.cities.find((c) => c.name === n)?.n;
+  $("cityChips").innerHTML = names.map((n) => {
+    const on = state.city.includes(n), c = count(n), extra = !priority.includes(n);
+    return `<button type="button" class="chip" data-city="${esc(n)}" aria-pressed="${on}">${esc(n)}${c !== undefined ? ` <span class="n">${c}</span>` : ""}${extra ? '<span class="x" aria-label="Remove">×</span>' : ""}</button>`;
+  }).join("");
+  $("cityList").innerHTML = opts.cities.filter((c) => !c.priority).map((c) => `<option value="${esc(c.name)}">${c.n} with open houses</option>`).join("");
+}
+$("cityChips").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-city]"); if (!b) return;
+  const n = b.dataset.city;
+  state.city = state.city.includes(n) ? state.city.filter((c) => c !== n) : [...state.city, n];
+  state.hood = []; paintCities(); changed(true);
+});
+$("cityAdd").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const typed = $("cityInput").value.trim(); if (!typed) return;
+  const match = opts.cities.find((c) => c.name.toLowerCase() === typed.toLowerCase());
+  const name = match ? match.name : typed.replace(/\b\w/g, (c) => c.toUpperCase());
+  if (!state.city.includes(name)) state.city.push(name);
+  $("cityInput").value = ""; state.hood = []; paintCities(); changed(true);
+});
+function paintHoods() {
+  const f = $("hoodFilter").value.trim().toLowerCase();
+  const list = opts.hoods.filter((h) => !f || h.name.toLowerCase().includes(f) || state.hood.includes(h.name));
+  $("hoodList").innerHTML = state.city.length ? (list.length ? list.map((h) => `<label class="check"><input type="checkbox" value="${esc(h.name)}"${state.hood.includes(h.name) ? " checked" : ""}> ${esc(h.name)} <span class="n">${h.n}</span></label>`).join("") : '<span class="fine">No neighborhoods with open houses in these dates.</span>')
+    : '<span class="fine">Pick a city first.</span>';
+  $("hoodSum").textContent = state.hood.length ? `Neighborhoods: ${state.hood.length} picked` : "Neighborhoods (optional)";
+}
+$("hoodFilter").addEventListener("input", paintHoods);
+$("hoodList").addEventListener("change", (e) => {
+  const v = e.target.value;
+  state.hood = e.target.checked ? [...state.hood, v] : state.hood.filter((h) => h !== v);
+  paintHoods(); changed();
+});
+$("hoodClear").onclick = () => { state.hood = []; paintHoods(); changed(); };
+
+function fillPrices() {
+  const opt = (v, label) => `<option value="${v}">${label}</option>`;
+  $("minPrice").innerHTML = opt("", "No min") + PRICES.map((p) => opt(p, money(p))).join("");
+  $("maxPrice").innerHTML = opt("", "No max") + PRICES.map((p) => opt(p, money(p))).join("");
+}
+function paintForm() {
+  for (const k of ["minPrice", "maxPrice", "beds", "baths"]) $(k).value = state[k];
+  $("timeChecks").querySelectorAll("input").forEach((i) => (i.checked = state.time.includes(i.value)));
+  $("customDates").hidden = state.range !== "custom";
+  const d = dates(); $("from").value = d.from || ""; $("to").value = d.to || "";
+}
+for (const k of ["minPrice", "maxPrice", "beds", "baths"]) $(k).addEventListener("change", () => { state[k] = $(k).value; changed(); });
+$("timeChecks").addEventListener("change", () => { state.time = [...$("timeChecks").querySelectorAll("input:checked")].map((i) => i.value); changed(); });
+for (const k of ["from", "to"]) $(k).addEventListener("change", () => { state.from = $("from").value; state.to = $("to").value; if (state.from && state.to) changed(true); });
+$("reset").onclick = () => { state = structuredClone(DEFAULTS); state.city = [...(state.city)]; paintAll(); changed(true); };
+
+function paintAll() {
+  paintCities(); paintHoods(); paintForm();
+  for (const id of ["dateSeg", "typeSeg", "ohSeg"]) $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state[{ dateSeg: "range", typeSeg: "type", ohSeg: "oh" }[id]])));
+}
+
+// A change searches again after a short pause; one that changes the cities or dates also reloads the neighborhoods.
+let timer = null;
+function changed(reloadOptions) {
+  writeState();
+  clearTimeout(timer);
+  timer = setTimeout(async () => { if (reloadOptions) await loadOptions(); run(); }, 250);
+}
+
+// ---- Data ----------------------------------------------------------------------------------
+async function loadOptions() {
+  const r = await fetch("/api/finder/options?" + apiQuery()).catch(() => null);
+  if (!r || !r.ok) return;
+  const d = await r.json();
+  opts = d;
+  // Neighborhoods picked before that no longer have an open house stay picked, so the search doesn't widen quietly.
+  for (const h of state.hood) if (!opts.hoods.some((x) => x.name === h)) opts.hoods.push({ name: h, n: 0 });
+  paintCities(); paintHoods(); paintForm();
+}
+let seq = 0;
+async function run() {
+  if (!state.city.length) { data = null; $("resTitle").textContent = "Pick a city to see its open houses"; $("list").innerHTML = ""; drawMap(); return; }
+  const mine = ++seq;
+  $("resTitle").textContent = "Searching…";
+  const q = apiQuery({ oh: state.oh });
+  if (state.hood.length) q.set("hood", state.hood.join("|"));
+  if (state.time.length) q.set("time", state.time.join("|"));
+  for (const k of ["minPrice", "maxPrice", "beds", "baths"]) if (state[k]) q.set(k, state[k]);
+  const r = await fetch("/api/finder?" + q).catch(() => null);
+  if (mine !== seq) return; // a newer search has started
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { $("resTitle").textContent = "Couldn't load open houses"; $("list").innerHTML = `<p class="err">${esc(d.message || "Check your connection and try again.")}</p>`; return; }
+  data = d;
+  render();
+}
+
+// ---- Results ------------------------------------------------------------------------------
+function render() {
+  const sessions = data.listings.flatMap((l) => l.sessions.map((x) => ({ l, x })));
+  const where = state.hood.length ? `${state.hood.length} neighborhood${state.hood.length > 1 ? "s" : ""}` : state.city.join(", ");
+  $("resTitle").textContent = `${data.listings.length} home${data.listings.length === 1 ? "" : "s"} · ${sessions.length} open house${sessions.length === 1 ? "" : "s"} in ${where}`;
+  const byDay = data.days.map((d) => ({ d, rows: sessions.filter((s) => s.x.iso === d.iso).sort((a, b) => a.x.from - b.x.from || b.l.price - a.l.price) })).filter((g) => g.rows.length);
+  $("list").innerHTML = (data.truncated ? '<p class="fine err">There are more than 500 homes in this search. Narrow it with a neighborhood, price or dates to see them all.</p>' : "")
+    + (byDay.length ? byDay.map(({ d, rows }) => `<section class="day"><h3>${esc(dayName(d.iso))} <span class="fine">${rows.length} open house${rows.length === 1 ? "" : "s"}</span></h3>${rows.map(card).join("")}</section>`).join("")
+      : '<p class="empty">No open houses match. Try more cities, other dates or fewer filters.</p>');
+  drawMap();
+  paintTray();
+}
+function card({ l, x }) {
+  const k = keyOf(l, x), on = picked.has(k);
+  const img = l.img ? `<img class="ph" src="${esc(CDN + l.img + "?class=small")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="ph"></div>';
+  return `<article class="card oh${on ? " sel" : ""}" data-k="${esc(k)}" data-mls="${esc(l.mls)}">
+    <input type="checkbox" class="pick" aria-label="Add ${esc(l.addr)} to the tour"${on ? " checked" : ""}>
+    ${img}
+    <div>
+      <div class="t">${esc(span(x))}${x.kind === "broker" ? ' <span class="pill broker">Broker open</span>' : ""}${l.lease ? ' <span class="pill lease">For lease</span>' : ""}${l.gn ? ' <span class="pill gn">G&amp;N listing</span>' : ""}</div>
+      <div class="a" data-zoom>${esc(l.addr)}</div>
+      <div class="w">${esc(l.city)}${l.hood ? " · " + esc(l.hood) : ""} · MLS# ${esc(l.mls)}</div>
+      <div class="w"><span class="p">${priceOf(l)}</span>${specs(l) ? " · " + esc(specs(l)) : ""}</div>
+      ${l.office || l.agent ? `<div class="w">${esc([l.agent, l.office].filter(Boolean).join(", "))}</div>` : ""}
+      ${l.gn ? '<a class="gnlink" href="/">Request to host a George &amp; Noonan open house →</a>' : ""}
+    </div></article>`;
+}
+$("list").addEventListener("change", (e) => {
+  if (!e.target.classList.contains("pick")) return;
+  const el = e.target.closest(".oh"), k = el.dataset.k;
+  const [mls, iso, from] = k.split("|"), l = data.listings.find((x) => x.mls === mls), x = l.sessions.find((s) => s.iso === iso && String(s.from) === from);
+  if (e.target.checked) picked.set(k, { l, x }); else picked.delete(k);
+  el.classList.toggle("sel", e.target.checked);
+  paintTray(); drawMap();
+});
+$("list").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-zoom]")) return;
+  const l = data.listings.find((x) => x.mls === e.target.closest(".oh").dataset.mls);
+  if (!l?.lat || !map) return;
+  if (matchMedia("(max-width:999px)").matches) setView("map");
+  map.setView([l.lat, l.lng], 15); markers.get(l.mls)?.openPopup();
+});
+
+// ---- Map (Leaflet + OpenStreetMap) ---------------------------------------------------------
+let map = null, layer = null;
+const markers = new Map();
+function drawMap() {
+  if (!window.L) return;
+  if (!map) {
+    map = L.map("map", { scrollWheelZoom: false }).setView([32.94, -97.15], 11);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  layer.clearLayers(); markers.clear();
+  const pts = [];
+  for (const l of data?.listings || []) {
+    if (!l.lat || !l.lng) continue;
+    const sel = [...picked.values()].some((p) => p.l.mls === l.mls);
+    const icon = L.divIcon({ className: "", html: `<div class="mk${l.gn ? " gn" : ""}${sel ? " sel" : ""}">${l.sessions.length}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+    const times = l.sessions.map((x) => `${esc(dayName(x.iso))}, ${esc(span(x))}${x.kind === "broker" ? " (Broker)" : ""}`).join("<br>");
+    const m = L.marker([l.lat, l.lng], { icon }).bindPopup(`<b>${esc(l.addr)}</b><br>${esc(l.city)} · ${priceOf(l)}<br>${esc(specs(l))}<br><br>${times}`);
+    m.addTo(layer); markers.set(l.mls, m); pts.push([l.lat, l.lng]);
+  }
+  if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
+  setTimeout(() => map.invalidateSize(), 50);
+}
+function setView(v) {
+  $("results").dataset.view = v;
+  $("viewSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  if (v === "map") drawMap();
+}
+$("viewSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
+
+// ---- Tour: route and share -----------------------------------------------------------------
+// The checked open houses by day, each day in order of start time.
+function tourDays() {
+  const days = new Map();
+  for (const p of picked.values()) { if (!days.has(p.x.iso)) days.set(p.x.iso, []); days.get(p.x.iso).push(p); }
+  return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([iso, stops]) => ({ iso, stops: stops.sort((a, b) => a.x.from - b.x.from) }));
+}
+// Google Maps directions from where the phone is now, through every stop in order. More than MAX_STOPS are left off.
+function routeUrl(stops) {
+  const addrs = stops.slice(0, MAX_STOPS).map((p) => fullAddr(p.l));
+  const q = new URLSearchParams({ api: "1", travelmode: "driving", destination: addrs[addrs.length - 1] });
+  if (addrs.length > 1) q.set("waypoints", addrs.slice(0, -1).join("|"));
+  return "https://www.google.com/maps/dir/?" + q;
+}
+function paintTray() {
+  const days = tourDays(), n = picked.size;
+  $("tray").hidden = !n;
+  if (!n) return;
+  const over = days.some((d) => d.stops.length > MAX_STOPS);
+  $("traySum").innerHTML = `${n} open house${n === 1 ? "" : "s"} picked<span>${days.map((d) => `${dayName(d.iso).split(",")[0]}: ${d.stops.length}`).join(" · ")}${over ? ` · routes stop at ${MAX_STOPS} homes a day` : ""}</span>`;
+}
+$("trayClear").onclick = () => { picked.clear(); render(); };
+$("trayRoute").onclick = () => {
+  const days = tourDays();
+  if (days.length === 1) return window.open(routeUrl(days[0].stops), "_blank", "noopener");
+  dialog("Tour routes", `<p class="ohd-body">Your picks are on ${days.length} days, so there's one route for each.</p><ul class="route-list">${days.map((d) =>
+    `<li><span><b>${esc(dayName(d.iso))}</b><br><span class="fine">${d.stops.length} stop${d.stops.length === 1 ? "" : "s"}</span></span><a class="btn small" href="${esc(routeUrl(d.stops))}" target="_blank" rel="noopener">Open in Google Maps</a></li>`).join("")}</ul>`);
+};
+function shareText() {
+  const days = tourDays(), lines = [];
+  lines.push(days.length === 1 ? `Open houses for you on ${dayName(days[0].iso)}:` : "Open houses for you:");
+  for (const d of days) {
+    if (days.length > 1) lines.push("", dayName(d.iso).toUpperCase());
+    for (const { l, x } of d.stops) {
+      lines.push("", `${span(x)}${x.kind === "broker" ? " (broker open)" : ""}`, `${l.addr}, ${l.city}`, [priceOf(l), specs(l)].filter(Boolean).join(" · "));
+    }
+    lines.push("", `Driving route${days.length > 1 ? " for " + dayName(d.iso).split(",")[0] : ""}: ${routeUrl(d.stops)}`);
+  }
+  if (me) lines.push("", `${me.name || me.email}, Synergy Realty`);
+  return lines.join("\n");
+}
+$("trayShare").onclick = () => {
+  const text = shareText();
+  const d = dialog("Share with your client", `<p class="ohd-body">Edit it if you like, then copy it or text it.</p><textarea id="shareText" aria-label="Message">${esc(text)}</textarea>`,
+    `<button class="ohd-btn ohd-ghost" type="button" id="shareCopy">Copy</button>${navigator.share ? '<button class="ohd-btn ohd-ghost" type="button" id="shareNative">Share…</button>' : ""}<a class="ohd-btn" id="shareSms" href="#">Text it</a>`);
+  const val = () => d.querySelector("#shareText").value;
+  d.querySelector("#shareCopy").onclick = async () => { try { await navigator.clipboard.writeText(val()); toast("Copied"); } catch { d.querySelector("#shareText").select(); toast("Press Ctrl+C or ⌘C to copy"); } };
+  const native = d.querySelector("#shareNative");
+  if (native) native.onclick = () => navigator.share({ text: val() }).catch(() => {});
+  d.querySelector("#shareSms").onclick = (e) => { e.preventDefault(); location.href = "sms:?&body=" + encodeURIComponent(val()); };
+};
+// A site-styled box with any content (dialog.css), closed with Close, Escape or a click outside.
+function dialog(title, body, actions = "") {
+  const d = document.createElement("dialog");
+  d.className = "ohd share-dlg";
+  d.innerHTML = `<form method="dialog"><h2 class="ohd-title">${esc(title)}</h2>${body}<div class="ohd-actions" style="flex-wrap:wrap">${actions}<button class="ohd-btn ohd-ghost" value="close">Close</button></div></form>`;
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d); d.showModal();
+  return d;
+}
+
+// ---- Start ----------------------------------------------------------------------------------
+fillPrices();
+seg("dateSeg", "range", () => { paintForm(); changed(true); });
+seg("typeSeg", "type", () => changed(true));
+seg("ohSeg", "oh", () => changed());
+paintAll();
+document.addEventListener("signedin", async (e) => {
+  me = e.detail;
+  await loadOptions();
+  run();
+});
+</script>
+</body>
+</html>

@@ -9,7 +9,7 @@ const BASE = "https://api.repliers.io";
 // to 7 digits ("0492946") and its `agent` filter accepts that form.
 export const BOARD_AGENT_IDS = ["492946", "560617"].map((id) => id.padStart(7, "0"));
 
-async function repliers(params) {
+export async function repliers(params) {
   const key = process.env.REPLIERS_API_KEY;
   if (!key) throw new Error("REPLIERS_API_KEY is not set");
   const res = await fetch(`${BASE}/listings?${params}`, { headers: { "REPLIERS-API-KEY": key, accept: "application/json" } });
