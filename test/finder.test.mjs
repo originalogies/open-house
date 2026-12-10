@@ -114,10 +114,10 @@ test("GET /api/finder: homes with matching open houses, G&N listings marked, lan
 
 test("GET /api/finder/options: priority cities first, then every city with an open house; neighborhoods for the cities picked", async () => {
   let d = await (await get("/api/finder/options")).json();
-  assert.deepEqual(d.cities.slice(0, 7).map((c) => c.name), f.PRIORITY_CITIES);
+  assert.deepEqual(d.cities.slice(0, f.PRIORITY_CITIES.length).map((c) => c.name), f.PRIORITY_CITIES);
   assert.equal(d.cities.find((c) => c.name === "Southlake").n, 12);
   assert.equal(d.cities.find((c) => c.name === "Northlake").n, 0, "a priority city shows even with none");
-  assert.deepEqual(d.cities.slice(7).map((c) => c.name), ["Dallas", "Keller"]);
+  assert.deepEqual(d.cities.slice(f.PRIORITY_CITIES.length).map((c) => c.name), ["Dallas"], "Keller is a priority city, so it isn't listed again");
   assert.deepEqual(d.hoods, [], "no city picked, no neighborhoods");
   d = await (await get("/api/finder/options?city=Southlake")).json();
   assert.deepEqual(d.hoods.map((h) => h.name), ["Carillon Parc", "Timarron Add"]);

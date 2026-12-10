@@ -5,7 +5,7 @@ import { chicagoNow, addDays, fmtHour } from "./time.mjs";
 import { weekSatOf, dayMeta } from "./week.mjs";
 
 // The cities George & Noonan work in most, shown first in the city picker. Any NTREIS city can still be searched.
-export const PRIORITY_CITIES = ["Southlake", "Colleyville", "Grapevine", "Northlake", "Westlake", "Roanoke", "Trophy Club"];
+export const PRIORITY_CITIES = ["Southlake", "Colleyville", "Grapevine", "Keller", "Northlake", "Westlake", "Roanoke", "Trophy Club"];
 
 export const MAX_DAYS = 31; // the longest date range one search covers
 const MAX_PAGES = 5; // 500 listings; more than that and the agent is told to narrow the search

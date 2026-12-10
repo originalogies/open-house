@@ -296,7 +296,7 @@ function toast(text, err) { const t = $("toast"); (document.querySelector("dialo
 const PRICES = [250000, 500000, 750000, 1000000, 1500000, 2000000, 3000000, 5000000];
 const DEFAULTS = { city: ["Southlake"], hood: [], range: "weekend", from: "", to: "", type: "sale", oh: "both", time: [], minPrice: "", maxPrice: "", beds: "", baths: "" };
 // The cities George & Noonan work in most (PRIORITY_CITIES in netlify/lib/finder.mjs), shown before the options load.
-const PRIORITY = ["Southlake", "Colleyville", "Grapevine", "Northlake", "Westlake", "Roanoke", "Trophy Club"];
+const PRIORITY = ["Southlake", "Colleyville", "Grapevine", "Keller", "Northlake", "Westlake", "Roanoke", "Trophy Club"];
 let state = readState(), opts = { cities: PRIORITY.map((name) => ({ name, priority: true })), hoods: [] }, data = null, me = null;
 const picked = new Map(); // keyOf -> { l, x }: the open houses checked for the tour
 
