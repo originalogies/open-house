@@ -32,7 +32,8 @@ window.OHNav = (function () {
     return letters.toUpperCase();
   }
 
-  // links: [{ key, href, label, count? (id of a badge the page fills in) }]; current: the key of this page.
+  // links: [{ key, href, label, count? (id of a badge the page fills in), badge? (a word beside it, e.g. "New") }];
+  // current: the key of this page. A link with a badge also puts a dot on the hamburger button, which hides it.
   function mount({ links, current, user }) {
     header = document.getElementById("topnav");
     const bar = header.querySelector(".topnav-bar");
@@ -42,7 +43,7 @@ window.OHNav = (function () {
     if (user && "theme" in user) applyTheme(theme);
     bar.insertAdjacentHTML("beforeend", `
       <div class="topnav-menu" id="topnavMenu"><div class="topnav-menu-inner">
-        <nav class="topnav-links" aria-label="Main">${links.map((l) => `<a href="${esc(l.href)}" data-key="${esc(l.key)}"${l.key === current ? ' aria-current="page"' : ""}>${esc(l.label)}${l.count ? `<span class="topnav-count" id="${esc(l.count)}" hidden></span>` : ""}</a>`).join("")}</nav>
+        <nav class="topnav-links" aria-label="Main">${links.map((l) => `<a href="${esc(l.href)}" data-key="${esc(l.key)}"${l.key === current ? ' aria-current="page"' : ""}>${esc(l.label)}${l.count ? `<span class="topnav-count" id="${esc(l.count)}" hidden></span>` : ""}${l.badge ? `<span class="topnav-new">${esc(l.badge)}</span>` : ""}</a>`).join("")}</nav>
       </div></div>
       ${user ? `<div class="topnav-account">
         <button class="topnav-avatar" type="button" aria-expanded="false" aria-controls="topnavAccount" aria-label="Account: ${who}" title="${who}"><span aria-hidden="true">${esc(initials(user))}</span></button>
@@ -58,6 +59,7 @@ window.OHNav = (function () {
       </div>` : ""}
       <button class="topnav-toggle" type="button" aria-expanded="false" aria-controls="topnavMenu" aria-label="Open menu"><span></span><span></span><span></span></button>`);
 
+    header.classList.toggle("has-new", links.some((l) => l.badge));
     const toggle = bar.querySelector(".topnav-toggle"), menu = bar.querySelector(".topnav-menu");
     const avatar = bar.querySelector(".topnav-avatar"), account = bar.querySelector(".topnav-account"), popover = bar.querySelector(".topnav-popover");
 

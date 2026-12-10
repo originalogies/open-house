@@ -10,15 +10,42 @@
   function showUser(u) {
     document.body.classList.remove("signed-out");
     gate.hidden = true;
+    // The Open House Finder is new: its menu link carries a "New" tag until they first open it (finderNews, below).
+    const page = document.body.dataset.page, finderIsNew = u.finderNews !== "opened" && page !== "finder";
     // <body data-page="..."> says which page this is, so its link is marked as the current one.
     OHNav.mount({ current: document.body.dataset.page, user: u, links: [
       { key: "weekend", href: "/", label: "This weekend" },
       { key: "mine", href: "/my-open-houses/", label: "My Requests" },
-      { key: "finder", href: "/open-house-finder/", label: "Open House Finder" },
+      { key: "finder", href: "/open-house-finder/", label: "Open House Finder", ...(finderIsNew && { badge: "New" }) },
       { key: "how", href: "/how-it-works/", label: "How it works" },
       ...(u.team ? [{ key: "admin", href: "/admin/", label: "Admin Console" }] : []),
     ] });
     document.dispatchEvent(new CustomEvent("signedin", { detail: u }));
+    finderNews(u, page);
+  }
+
+  // The Open House Finder's one-time announcement (netlify/lib/profile.mjs NEWS). u.finderNews is "new" until
+  // they've closed its popup, "seen" until they've been to the Finder, then "opened".
+  //   Popup (finder-news.js, loaded only for those who need it): once, on whichever agent page they open first.
+  //   Not for someone on their very first visit, who gets "How it works" first, and not on the Finder itself.
+  function finderNews(u, page) {
+    // /?finder-demo on any agent page opens the popup again without recording anything, to show it to someone.
+    const demo = new URLSearchParams(location.search).has("finder-demo");
+    if (!demo && (!u.finderNews || u.finderNews === "opened")) return;
+    const mark = (stage) => fetch("/api/profile", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ news: "finder", stage }) }).catch(() => {});
+    if (!demo) {
+      if (page === "finder") return void mark("opened");
+      if (u.finderNews !== "new" || !u.welcomeSeen) return;
+      let here = false; try { here = !!localStorage.getItem("ohFinderNews"); } catch {}
+      if (here) return void mark("seen"); // closed in this browser, but the account didn't hear
+    }
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/finder-news.css";
+    const js = document.createElement("script"); js.src = "/finder-news.js";
+    js.onload = () => window.OHFinderNews?.show(demo ? async () => {} : () => { try { localStorage.setItem("ohFinderNews", "1"); } catch {} return mark("seen"); });
+    css.onload = () => document.head.append(js); // the popup opens styled
+    // Pages without site dialogs of their own (How it works) get those styles too, ahead of the popup's.
+    if (!document.querySelector('link[href="/dialog.css"]')) { const base = document.createElement("link"); base.rel = "stylesheet"; base.href = "/dialog.css"; document.head.append(base); }
+    document.head.append(css);
   }
 
   async function onCredential(resp) {

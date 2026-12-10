@@ -6,6 +6,7 @@ import { getStore } from "@netlify/blobs";
 //   theme: "light" or "dark", picked from the avatar menu (nav.js); "auto" (or no record) follows the device.
 //   tables: the Admin Console's tables as they set them up (admin/tables.js), by table:
 //     { "<table>": { hidden: ["<column>", ...], widths: { "<column>": <px> } } }
+//   news: how far they've got with each one-time announcement of a new feature (NEWS below), e.g. { finder: "seen" }.
 
 export const THEMES = ["light", "dark", "auto"];
 
@@ -17,6 +18,21 @@ export const getProfile = async (email) => (await store().get(key(email), { type
 export async function setTheme(email, theme, now = Date.now()) {
   if (!THEMES.includes(theme)) throw new Error(`unknown theme: ${theme}`);
   const profile = { ...(await getProfile(email)), theme, updatedAt: new Date(now).toISOString() };
+  await store().setJSON(key(email), profile);
+  return profile;
+}
+
+// One-time announcements of new features (portal/auth.js shows them). Each has stages in order; no record is "new".
+//   finder (the Open House Finder, portal/finder-news.js): "seen" once its popup has been closed, which ends the
+//   popup for good; "opened" once they've been to the Finder, which also ends the "New" tag on its menu link.
+export const NEWS = { finder: ["seen", "opened"] };
+export const newsOf = (profile, id) => (NEWS[id].includes(profile.news?.[id]) ? profile.news[id] : "new");
+// Moves one announcement on to a stage. It never goes back: "seen" after "opened" stays "opened".
+export async function setNews(email, id, stage, now = Date.now()) {
+  if (!NEWS[id]?.includes(stage)) throw new Error(`unknown news: ${id} ${stage}`);
+  const cur = await getProfile(email);
+  if (NEWS[id].indexOf(cur.news?.[id]) >= NEWS[id].indexOf(stage)) return cur;
+  const profile = { ...cur, news: { ...(cur.news || {}), [id]: stage }, updatedAt: new Date(now).toISOString() };
   await store().setJSON(key(email), profile);
   return profile;
 }

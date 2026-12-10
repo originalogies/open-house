@@ -53,6 +53,23 @@ test("the picked look is kept on the account, through signing out and on another
   assert.equal(await themeOf(PAT), "auto");
 });
 
+test("the Open House Finder is announced once: new, then seen, then opened, and never back", async () => {
+  const cookie = session("newsy@synergyrealtors.com", "Newsy Agent");
+  const stage = async () => (await (await call(meApi, "GET", "/api/me", { cookie })).json()).finderNews;
+  const tell = (body, opts) => call(profileApi, "POST", "/api/profile", { cookie, body, ...opts });
+  assert.equal(await stage(), "new");
+  assert.equal((await tell({ news: "finder", stage: "seen" })).status, 200);
+  assert.equal(await stage(), "seen", "the popup won't open again, on any device");
+  assert.equal((await tell({ news: "finder", stage: "opened" })).status, 200);
+  assert.equal(await stage(), "opened");
+  assert.deepEqual(await (await tell({ news: "finder", stage: "seen" })).json(), { news: "finder", stage: "opened" }, "it doesn't go back");
+  assert.equal(await stage(), "opened");
+  assert.equal((await tell({ news: "finder", stage: "forgotten" })).status, 400);
+  assert.equal((await tell({ news: "constructor", stage: "seen" })).status, 400);
+  assert.equal((await call(profileApi, "POST", "/api/profile", { cookie: "", body: { news: "finder", stage: "seen" } })).status, 401);
+  assert.equal(await themeOf(cookie), "auto", "their look is untouched");
+});
+
 test("each account has its own look", async () => {
   const boss = session("boss@synergyrealtors.com", "Boss Person");
   await pick(boss, "dark");

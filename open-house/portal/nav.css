@@ -24,6 +24,9 @@
 .topnav-links a[aria-current="page"]::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--accent)}
 .topnav-count{background:var(--brass);color:#fff;font-size:.72rem;font-weight:700;line-height:1.5;border-radius:99px;padding:1px 7px;min-width:20px;text-align:center}
 .topnav-toggle{display:none}
+/* A word beside a link that's new (links' `badge` in nav.js), e.g. "New" on the Open House Finder. */
+.topnav-new{background:var(--brass);color:#fff;font-size:.64rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;line-height:1.5;border-radius:99px;padding:1px 7px;animation:topnav-new 2.4s ease-out 3}
+@keyframes topnav-new{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--brass) 60%,transparent)}70%,100%{box-shadow:0 0 0 8px transparent}}
 
 /* The avatar and its account menu, at the right end of the bar. */
 .topnav-account{position:relative;flex-shrink:0}
@@ -66,6 +69,9 @@
   .topnav-toggle{order:2;display:inline-flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;width:44px;height:44px;margin-left:auto;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
   .topnav-account + .topnav-toggle{margin-left:10px}
   .topnav-toggle span{display:block;width:20px;height:2px;border-radius:2px;background:var(--ink);transition:transform .25s ease,opacity .2s ease}
+  /* A dot on the hamburger while a link behind it is tagged new. */
+  .topnav.has-new .topnav-toggle{position:relative}
+  .topnav.has-new:not(.open) .topnav-toggle::after{content:"";position:absolute;top:-4px;right:-4px;width:12px;height:12px;border-radius:50%;background:var(--brass);border:2px solid var(--surface)}
   .topnav.open .topnav-toggle span:nth-child(1){transform:translateY(7px) rotate(45deg)}
   .topnav.open .topnav-toggle span:nth-child(2){opacity:0}
   .topnav.open .topnav-toggle span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
@@ -78,4 +84,4 @@
   .topnav-links a{padding:14px 2px 14px 14px;border-top:1px solid var(--line)}
   .topnav-links a[aria-current="page"]::after{left:0;right:auto;top:10px;bottom:10px;width:3px;height:auto;border-radius:3px}
 }
-@media (prefers-reduced-motion: reduce){.topnav-menu,.topnav.open .topnav-menu,.topnav-toggle span,.topnav-avatar,.topnav-seg span{transition:none}.topnav-popover{animation:none}}
+@media (prefers-reduced-motion: reduce){.topnav-menu,.topnav.open .topnav-menu,.topnav-toggle span,.topnav-avatar,.topnav-seg span{transition:none}.topnav-popover,.topnav-new{animation:none}}
