@@ -35,8 +35,23 @@
 .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .chip .n{font-weight:500;opacity:.7;font-size:.8rem}
 .chip .x{font-size:1.05rem;line-height:1;opacity:.8}
-.city-add{display:flex;gap:8px;margin-top:10px;max-width:420px}
-.city-add .field{flex:1}
+.chip.add{border-style:dashed;color:var(--accent)}
+.city-add{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-top:10px;max-width:460px}
+.city-add[hidden]{display:none}
+.combo{position:relative;flex:1;min-width:200px}
+/* City suggestions, shown once three letters are typed (paintSug). */
+.sug{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;list-style:none;margin:0;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 28px rgba(8,12,16,.18);max-height:280px;overflow:auto}
+.sug li{display:flex;justify-content:space-between;gap:10px;align-items:center;min-height:40px;padding:8px 10px;border-radius:7px;cursor:pointer;font-size:.93rem}
+.sug li[aria-selected="true"],.sug li:hover{background:var(--accent-soft)}
+.sug li .n{color:var(--muted);font-size:.8rem;white-space:nowrap}
+.sug li.none{cursor:default;color:var(--muted);background:none}
+/* Sections that fold on a phone (the whole search, and Cities, Time of day, Price, Beds and baths inside it).
+   On wider screens the headings are plain labels and everything stays open. */
+.fz-h{display:none}
+.col-h{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 6px;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:default}
+.col-h .label{margin:0}
+.col-v,.col-h .chev{display:none}
+.chev{flex:none;color:var(--muted);transition:transform .15s}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
 .seg button{border:0;background:none;padding:8px 14px;min-height:40px;font-weight:600;font-size:.9rem;color:var(--muted);cursor:pointer}
 .seg button{white-space:nowrap}
@@ -86,6 +101,7 @@
 .route-list{list-style:none;padding:0;margin:12px 0 0}
 .route-list li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .leaflet-popup-content{font-family:var(--sans);font-size:.88rem}
+.pop-ph{display:block;width:100%;height:132px;object-fit:cover;border-radius:8px;margin-bottom:8px;background:var(--photo)}
 .leaflet-popup-content b{font-family:var(--serif);font-size:1rem;font-weight:500}
 .mk{width:26px;height:26px;border-radius:50%;background:var(--accent);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);color:#fff;font:700 11px/22px var(--sans);text-align:center}
 .mk.gn{background:#16202A}
@@ -97,6 +113,22 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
   .results[data-view="list"] #map{display:none}
   .results[data-view="map"] .list{display:none}
   #map{position:relative;top:0;height:calc(100vh - 220px)}
+}
+@media (max-width:700px){
+  .intro{padding:20px 0 14px}
+  .fz{padding:0}
+  .fz-h{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:10px 16px;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+  .fz-ht{font-weight:700}
+  .fz-hs{flex:1;min-width:0;font-size:.86rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fz-body{padding:4px 16px 16px;border-top:1px solid var(--line)}
+  .fz:not(.open) .fz-body{display:none}
+  .fz.open .fz-h .chev,.col.open .col-h .chev{transform:rotate(180deg)}
+  .fz-row{gap:6px 18px}
+  .col-h{min-height:44px;margin:0;cursor:pointer}
+  .col-v{display:block;flex:1;min-width:0;text-align:right;font-size:.86rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .col-h .chev{display:block}
+  .col.open .col-b{padding-bottom:8px}
+  .col:not(.open) .col-b{display:none}
 }
 @media (max-width:600px){
   .seg button{padding:8px 10px;font-size:.86rem}
@@ -114,18 +146,26 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
 <div class="wrap">
   <section class="intro">
     <h1>Open House Finder</h1>
-    <p class="sub">Every open house on the MLS in the cities and neighborhoods you pick. Check the homes you want to see, then get a driving route or a list to text your buyer.</p>
   </section>
 
-  <section class="card fz" aria-label="Search">
+  <section class="card fz" id="fz" aria-label="Search">
+    <button type="button" class="fz-h" id="fzToggle" aria-expanded="false" aria-controls="fzBody"><span class="fz-ht">Filters</span><span class="fz-hs" id="fzSum"></span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="fz-body" id="fzBody">
     <div class="fz-sec">
-      <span class="label">Cities</span>
-      <div class="chips" id="cityChips"></div>
-      <form class="city-add" id="cityAdd">
-        <input class="field" id="cityInput" list="cityList" placeholder="Add any NTREIS city…" autocomplete="off" aria-label="Add a city">
-        <datalist id="cityList"></datalist>
-        <button class="btn ghost small" type="submit">Add</button>
-      </form>
+      <div class="col open">
+        <button type="button" class="col-h" aria-expanded="true"><span class="label">Cities</span><span class="col-v" id="valCities"></span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="col-b">
+          <div class="chips" id="cityChips"></div>
+          <form class="city-add" id="cityAdd" hidden>
+            <div class="combo">
+              <input class="field" id="cityInput" role="combobox" aria-expanded="false" aria-controls="citySug" aria-autocomplete="list" placeholder="Type a city name…" autocomplete="off" aria-label="Add a city">
+              <ul class="sug" id="citySug" role="listbox" aria-label="Matching cities" hidden></ul>
+            </div>
+            <button class="btn ghost small" type="submit">Add</button>
+            <button type="button" class="link" id="cityCancel">Cancel</button>
+          </form>
+        </div>
+      </div>
       <details class="hoods" id="hoods">
         <summary id="hoodSum">Neighborhoods (optional)</summary>
         <div class="hood-box">
@@ -161,26 +201,32 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
 
     <div class="fz-sec">
       <div class="fz-row">
-        <div>
-          <span class="label">Time of day</span>
-          <div class="checks" id="timeChecks">
-            <label class="check"><input type="checkbox" value="morning"> Morning</label>
-            <label class="check"><input type="checkbox" value="afternoon"> Afternoon</label>
-            <label class="check"><input type="checkbox" value="evening"> Evening</label>
+        <div class="col">
+          <button type="button" class="col-h" aria-expanded="false"><span class="label">Time of day</span><span class="col-v" id="valTime"></span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="col-b">
+            <div class="checks" id="timeChecks">
+              <label class="check"><input type="checkbox" value="morning"> Morning</label>
+              <label class="check"><input type="checkbox" value="afternoon"> Afternoon</label>
+              <label class="check"><input type="checkbox" value="evening"> Evening</label>
+            </div>
           </div>
         </div>
-        <div>
-          <span class="label">Price</span>
-          <div style="display:flex;gap:8px">
-            <select class="field" id="minPrice" aria-label="Minimum price"></select>
-            <select class="field" id="maxPrice" aria-label="Maximum price"></select>
+        <div class="col">
+          <button type="button" class="col-h" aria-expanded="false"><span class="label">Price</span><span class="col-v" id="valPrice"></span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="col-b">
+            <div style="display:flex;gap:8px">
+              <select class="field" id="minPrice" aria-label="Minimum price"></select>
+              <select class="field" id="maxPrice" aria-label="Maximum price"></select>
+            </div>
           </div>
         </div>
-        <div>
-          <span class="label">Beds and baths</span>
-          <div style="display:flex;gap:8px">
-            <select class="field" id="beds" aria-label="Minimum bedrooms"><option value="">Any beds</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
-            <select class="field" id="baths" aria-label="Minimum bathrooms"><option value="">Any baths</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+        <div class="col">
+          <button type="button" class="col-h" aria-expanded="false"><span class="label">Beds and baths</span><span class="col-v" id="valBeds"></span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="col-b">
+            <div style="display:flex;gap:8px">
+              <select class="field" id="beds" aria-label="Minimum bedrooms"><option value="">Any beds</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+              <select class="field" id="baths" aria-label="Minimum bathrooms"><option value="">Any baths</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+            </div>
           </div>
         </div>
       </div>
@@ -188,6 +234,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
     <div class="fz-foot">
       <span class="fine">Live from NTREIS. Times are Central.</span>
       <button type="button" class="link" id="reset">Reset filters</button>
+    </div>
     </div>
   </section>
 
@@ -242,7 +289,8 @@ const specs = (l) => [l.bd && `${l.bd} bd`, l.ba && `${l.ba} ba`, l.sf && `${l.s
 const dayName = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" });
 const fullAddr = (l) => `${l.addr}, ${l.city}, TX ${l.zip}`;
 const keyOf = (l, x) => `${l.mls}|${x.iso}|${x.from}`;
-function toast(text, err) { const t = $("toast"); t.textContent = text; t.className = "show" + (err ? " err" : ""); clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = ""), 2600); }
+// A box opened with showModal() covers the rest of the page, so while one is open the toast is shown inside it.
+function toast(text, err) { const t = $("toast"); (document.querySelector("dialog[open]") || document.body).append(t); t.textContent = text; t.className = "show" + (err ? " err" : ""); clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = ""), 2600); }
 
 // ---- State, kept in the address so a search can be bookmarked or reopened --------------------
 const PRICES = [250000, 500000, 750000, 1000000, 1500000, 2000000, 3000000, 5000000];
@@ -296,30 +344,90 @@ function seg(id, key, after) {
   el.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state[key] = b.dataset.v; paint(); after?.(); });
   paint();
 }
+// The city chips, A to Z: the priority cities and any others picked. "Add City" reveals the search (showCityAdd).
+let adding = false;
+const chipNames = () => [...new Set([...opts.cities.filter((c) => c.priority).map((c) => c.name), ...state.city])].sort((a, b) => a.localeCompare(b));
 function paintCities() {
   const priority = opts.cities.filter((c) => c.priority).map((c) => c.name);
-  const names = [...new Set([...priority, ...state.city])];
   const count = (n) => opts.cities.find((c) => c.name === n)?.n;
-  $("cityChips").innerHTML = names.map((n) => {
+  $("cityChips").innerHTML = chipNames().map((n) => {
     const on = state.city.includes(n), c = count(n), extra = !priority.includes(n);
     return `<button type="button" class="chip" data-city="${esc(n)}" aria-pressed="${on}">${esc(n)}${c !== undefined ? ` <span class="n">${c}</span>` : ""}${extra ? '<span class="x" aria-label="Remove">×</span>' : ""}</button>`;
-  }).join("");
-  $("cityList").innerHTML = opts.cities.filter((c) => !c.priority).map((c) => `<option value="${esc(c.name)}">${c.n} with open houses</option>`).join("");
+  }).join("") + (adding ? "" : '<button type="button" class="chip add" id="cityAddBtn">+ Add City</button>');
 }
 $("cityChips").addEventListener("click", (e) => {
+  if (e.target.closest("#cityAddBtn")) return showCityAdd(true);
   const b = e.target.closest("[data-city]"); if (!b) return;
   const n = b.dataset.city;
   state.city = state.city.includes(n) ? state.city.filter((c) => c !== n) : [...state.city, n];
   state.hood = []; paintCities(); changed(true);
 });
-$("cityAdd").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const typed = $("cityInput").value.trim(); if (!typed) return;
+function showCityAdd(on) {
+  adding = on; $("cityAdd").hidden = !on; $("cityInput").value = ""; paintSug(); paintCities();
+  if (on) $("cityInput").focus(); else $("cityAddBtn")?.focus();
+}
+// Adds a city by name: the MLS's spelling if it's one with open houses, else what was typed, capitalized.
+function addCity(typed) {
+  typed = typed.trim(); if (!typed) return;
   const match = opts.cities.find((c) => c.name.toLowerCase() === typed.toLowerCase());
   const name = match ? match.name : typed.replace(/\b\w/g, (c) => c.toUpperCase());
   if (!state.city.includes(name)) state.city.push(name);
-  $("cityInput").value = ""; state.hood = []; paintCities(); changed(true);
+  state.hood = []; showCityAdd(false); changed(true);
+}
+// Suggestions once three letters are typed: cities with an open house in these dates that aren't already a chip,
+// ones that start with the letters first. null = too few letters.
+let sugAt = -1;
+function sugMatches() {
+  const t = $("cityInput").value.trim().toLowerCase();
+  if (t.length < 3) return null;
+  const shown = chipNames(), pool = opts.cities.filter((c) => !shown.includes(c.name) && c.name.toLowerCase().includes(t));
+  return [...pool.filter((c) => c.name.toLowerCase().startsWith(t)), ...pool.filter((c) => !c.name.toLowerCase().startsWith(t))].slice(0, 8);
+}
+function paintSug() {
+  const list = sugMatches(), box = $("citySug"), typed = $("cityInput").value.trim();
+  box.hidden = !list; $("cityInput").setAttribute("aria-expanded", String(!!list));
+  if (!list) { sugAt = -1; box.innerHTML = ""; $("cityInput").removeAttribute("aria-activedescendant"); return; }
+  if (sugAt >= list.length) sugAt = list.length - 1;
+  box.innerHTML = list.length ? list.map((c, i) => `<li role="option" id="sug${i}" data-name="${esc(c.name)}" aria-selected="${i === sugAt}"><span>${esc(c.name)}</span><span class="n">${c.n} open house${c.n === 1 ? "" : "s"}</span></li>`).join("")
+    : `<li class="none">No city with open houses in these dates matches. Press Add to search “${esc(typed)}” anyway.</li>`;
+  if (sugAt >= 0) { $("cityInput").setAttribute("aria-activedescendant", "sug" + sugAt); $("sug" + sugAt).scrollIntoView({ block: "nearest" }); }
+  else $("cityInput").removeAttribute("aria-activedescendant");
+}
+$("cityInput").addEventListener("input", () => { sugAt = -1; paintSug(); });
+$("cityInput").addEventListener("keydown", (e) => {
+  const list = sugMatches() || [];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!list.length) return;
+    e.preventDefault();
+    sugAt = e.key === "ArrowDown" ? (sugAt + 1) % list.length : (sugAt <= 0 ? list.length : sugAt) - 1;
+    paintSug();
+  } else if (e.key === "Enter" && sugAt >= 0 && list[sugAt]) { e.preventDefault(); addCity(list[sugAt].name); }
+  else if (e.key === "Escape") { e.preventDefault(); showCityAdd(false); }
 });
+// mousedown, so the pick lands before the field loses focus.
+$("citySug").addEventListener("mousedown", (e) => { const li = e.target.closest("[data-name]"); if (!li) return; e.preventDefault(); addCity(li.dataset.name); });
+$("cityAdd").addEventListener("submit", (e) => { e.preventDefault(); addCity($("cityInput").value); });
+$("cityCancel").onclick = () => showCityAdd(false);
+
+// ---- Folding sections (phones only; see the CSS) -------------------------------------------------
+const phone = matchMedia("(max-width:700px)");
+function fold(el, btn, open) { el.classList.toggle("open", open); btn.setAttribute("aria-expanded", String(open)); }
+$("fzToggle").onclick = () => fold($("fz"), $("fzToggle"), !$("fz").classList.contains("open"));
+document.querySelectorAll(".col").forEach((el) => { const b = el.querySelector(".col-h"); b.onclick = () => fold(el, b, !el.classList.contains("open")); });
+// On wider screens the section headings are labels, not buttons.
+const syncFolds = () => document.querySelectorAll(".col-h").forEach((b) => (b.disabled = !phone.matches));
+phone.addEventListener("change", syncFolds); syncFolds();
+// What each folded heading says is picked, and the one-line summary on the folded search.
+function paintSum() {
+  const cap = (t) => t[0].toUpperCase() + t.slice(1), short = (p) => (p >= 1e6 ? `$${p / 1e6}M` : `$${p / 1e3}K`);
+  $("valCities").textContent = state.city.length ? state.city.join(", ") : "None";
+  $("valTime").textContent = state.time.length ? state.time.map(cap).join(", ") : "Any";
+  $("valPrice").textContent = state.minPrice && state.maxPrice ? `${short(state.minPrice)} to ${short(state.maxPrice)}` : state.minPrice ? `${short(state.minPrice)} and up` : state.maxPrice ? `Up to ${short(state.maxPrice)}` : "Any";
+  $("valBeds").textContent = [state.beds && `${state.beds}+ bd`, state.baths && `${state.baths}+ ba`].filter(Boolean).join(" · ") || "Any";
+  const more = ["hood", "type", "oh", "time", "minPrice", "maxPrice", "beds", "baths"].filter((k) => JSON.stringify(state[k]) !== JSON.stringify(DEFAULTS[k])).length;
+  const when = { weekend: "This weekend", week: "Next 7 days", custom: "Custom dates" }[state.range];
+  $("fzSum").textContent = [state.city.length ? state.city.join(", ") : "No city picked", when, more && `${more} more`].filter(Boolean).join(" · ");
+}
 function paintHoods() {
   const f = $("hoodFilter").value.trim().toLowerCase();
   const list = opts.hoods.filter((h) => !f || h.name.toLowerCase().includes(f) || state.hood.includes(h.name));
@@ -352,14 +460,14 @@ for (const k of ["from", "to"]) $(k).addEventListener("change", () => { state.fr
 $("reset").onclick = () => { state = structuredClone(DEFAULTS); state.city = [...(state.city)]; paintAll(); changed(true); };
 
 function paintAll() {
-  paintCities(); paintHoods(); paintForm();
+  paintCities(); paintHoods(); paintForm(); paintSum();
   for (const id of ["dateSeg", "typeSeg", "ohSeg"]) $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state[{ dateSeg: "range", typeSeg: "type", ohSeg: "oh" }[id]])));
 }
 
 // A change searches again after a short pause; one that changes the cities or dates also reloads the neighborhoods.
 let timer = null;
 function changed(reloadOptions) {
-  writeState();
+  writeState(); paintSum();
   clearTimeout(timer);
   timer = setTimeout(async () => { if (reloadOptions) await loadOptions(); run(); }, 250);
 }
@@ -451,7 +559,8 @@ function drawMap() {
     const sel = [...picked.values()].some((p) => p.l.mls === l.mls);
     const icon = L.divIcon({ className: "", html: `<div class="mk${l.gn ? " gn" : ""}${sel ? " sel" : ""}">${l.sessions.length}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
     const times = l.sessions.map((x) => `${esc(dayName(x.iso))}, ${esc(span(x))}${x.kind === "broker" ? " (Broker)" : ""}`).join("<br>");
-    const m = L.marker([l.lat, l.lng], { icon }).bindPopup(`<b>${esc(l.addr)}</b><br>${esc(l.city)} · ${priceOf(l)}<br>${esc(specs(l))}<br><br>${times}`);
+    const ph = l.img ? `<img class="pop-ph" src="${esc(CDN + l.img + "?class=medium")}" alt="" onerror="this.remove()">` : "";
+    const m = L.marker([l.lat, l.lng], { icon }).bindPopup(`${ph}<b>${esc(l.addr)}</b><br>${esc(l.city)} · ${priceOf(l)}<br>${esc(specs(l))}<br><br>${times}`, { minWidth: 220, maxWidth: 240 });
     m.addTo(layer); markers.set(l.mls, m); pts.push([l.lat, l.lng]);
   }
   if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
@@ -521,7 +630,7 @@ function dialog(title, body, actions = "") {
   d.className = "ohd share-dlg";
   d.innerHTML = `<form method="dialog"><h2 class="ohd-title">${esc(title)}</h2>${body}<div class="ohd-actions" style="flex-wrap:wrap">${actions}<button class="ohd-btn ohd-ghost" value="close">Close</button></div></form>`;
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
-  d.addEventListener("close", () => d.remove());
+  d.addEventListener("close", () => { document.body.append($("toast")); d.remove(); });
   document.body.append(d); d.showModal();
   return d;
 }
@@ -532,6 +641,7 @@ seg("dateSeg", "range", () => { paintForm(); changed(true); });
 seg("typeSeg", "type", () => changed(true));
 seg("ohSeg", "oh", () => changed());
 paintAll();
+fold($("fz"), $("fzToggle"), !state.city.length); // on a phone the search starts folded, unless no city is picked yet
 document.addEventListener("signedin", async (e) => {
   me = e.detail;
   await loadOptions();
