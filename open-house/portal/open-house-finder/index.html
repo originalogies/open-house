@@ -71,8 +71,27 @@
 .res-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 12px}
 .res-head h2{font-family:var(--serif);font-weight:500;font-size:1.35rem;margin:0}
 .view-toggle{display:none}
+.view-toggle button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.view-toggle svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .results{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;margin-bottom:110px}
-#map{position:sticky;top:84px;height:calc(100vh - 110px);min-height:420px;border-radius:14px;border:1px solid var(--line);z-index:0}
+/* The map, with its key floating in the top right corner: a small "Map key" button that opens to say what the pins'
+   numbers and colors mean. */
+.map-col{position:sticky;top:84px;height:calc(100vh - 110px);min-height:420px}
+#map{height:100%;border-radius:14px;border:1px solid var(--line);z-index:0}
+.map-key{position:absolute;top:10px;right:10px;z-index:2;max-width:min(290px,calc(100% - 64px));border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 2px 10px rgba(8,12,16,.2);font-size:.86rem}
+.map-key summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;font-weight:600;cursor:pointer;list-style:none;white-space:nowrap}
+.map-key summary::-webkit-details-marker{display:none}
+.map-key summary .chev{margin-left:auto}
+.map-key[open] summary .chev{transform:rotate(180deg)}
+.map-key .dots{display:inline-flex}
+.map-key .dots i{width:12px;height:12px;border-radius:50%;border:2px solid var(--surface);background:var(--accent);margin-right:-4px}
+.map-key .dots i:nth-child(2){background:#16202A}
+.map-key .dots i:nth-child(3){background:var(--brass);margin-right:0}
+.map-key ul{list-style:none;margin:0;padding:2px 12px 0;display:grid;gap:8px}
+.map-key li{display:flex;align-items:center;gap:10px}
+.map-key .mk{flex:none}
+.map-key p{margin:10px 12px 12px;padding-top:10px;border-top:1px solid var(--line);color:var(--muted);font-size:.82rem;line-height:1.4}
+.oh .host{font-size:.86rem;font-weight:600}
 .day h3{font-family:var(--serif);font-weight:500;font-size:1.2rem;margin:18px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .day:first-child h3{margin-top:0}
 .oh{display:grid;grid-template-columns:auto 112px 1fr;gap:12px;align-items:start;padding:12px;margin-bottom:10px}
@@ -110,16 +129,28 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
 @media (max-width:999px){
   .results{grid-template-columns:1fr}
   .view-toggle{display:inline-flex}
-  .results[data-view="list"] #map{display:none}
+  .results[data-view="list"] .map-col{display:none}
   .results[data-view="map"] .list{display:none}
-  #map{position:relative;top:0;height:calc(100vh - 220px)}
+  .map-col{position:relative;top:0;height:calc(100vh - 220px)}
 }
 @media (max-width:700px){
   .intro{padding:20px 0 14px}
+  .res-head h2{font-size:1.15rem;flex-basis:100%}
+  .view-toggle{display:flex;width:100%}
+  .view-toggle button{flex:1;min-height:44px}
   .fz{padding:0}
-  .fz-h{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:10px 16px;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+  /* The folded search: a sliders icon, what's picked as pills (city, dates, how many other filters), and a round
+     chevron. Open, the pills give way to the filters themselves. */
+  .fz-h{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 10px 8px 14px;border:0;border-radius:14px;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+  .fz-ic{flex:none;width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
   .fz-ht{font-weight:700}
-  .fz-hs{flex:1;min-width:0;font-size:.86rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fz-hs{flex:1;min-width:0;display:flex;gap:6px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
+  .fz-pill{flex:none;padding:5px 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg);font-size:.8rem;font-weight:600;line-height:1.2;white-space:nowrap}
+  .fz-n{flex:none;min-width:22px;margin-left:-4px;padding:2px 6px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-size:.74rem;font-weight:700;line-height:1.5;text-align:center}
+  .fz-n[hidden]{display:none}
+  .fz-pill.none{border-style:dashed;color:var(--muted)}
+  .fz-h .chev{box-sizing:content-box;flex:none;margin-left:auto;padding:10px;border-radius:50%;background:var(--bg);color:var(--ink)}
+  .fz.open .fz-hs{display:none}
   .fz-body{padding:4px 16px 16px;border-top:1px solid var(--line)}
   .fz:not(.open) .fz-body{display:none}
   .fz.open .fz-h .chev,.col.open .col-h .chev{transform:rotate(180deg)}
@@ -149,7 +180,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
   </section>
 
   <section class="card fz" id="fz" aria-label="Search">
-    <button type="button" class="fz-h" id="fzToggle" aria-expanded="false" aria-controls="fzBody"><span class="fz-ht">Filters</span><span class="fz-hs" id="fzSum"></span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="fz-h" id="fzToggle" aria-expanded="false" aria-controls="fzBody"><svg class="fz-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="fz-ht">Filters</span><span class="fz-n" id="fzN" hidden></span><span class="fz-hs" id="fzSum"></span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="fz-body" id="fzBody">
     <div class="fz-sec">
       <div class="col open">
@@ -240,11 +271,22 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
 
   <div class="res-head">
     <h2 id="resTitle" aria-live="polite">Pick a city to see its open houses</h2>
-    <div class="seg view-toggle" id="viewSeg"><button type="button" data-v="list" aria-pressed="true">List</button><button type="button" data-v="map">Map</button></div>
+    <div class="seg view-toggle" id="viewSeg"><button type="button" data-v="list" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>List</button><button type="button" data-v="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Map</button></div>
   </div>
   <div class="results" id="results" data-view="list">
     <div class="list" id="list"></div>
-    <div id="map" role="region" aria-label="Map of open houses"></div>
+    <div class="map-col">
+      <details class="map-key" id="mapKey">
+        <summary><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Map key<svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <ul>
+          <li><span class="mk">1</span> A home with an open house</li>
+          <li><span class="mk gn">1</span> A George &amp; Noonan listing</li>
+          <li><span class="mk sel">1</span> Picked for your tour</li>
+        </ul>
+        <p>The number is how many open houses that home has in your search. Tap a pin for its photo, price and times.</p>
+      </details>
+      <div id="map" role="region" aria-label="Map of open houses"></div>
+    </div>
   </div>
   <footer>Synergy Realty, LLC, 221 E Southlake Blvd, Suite 100, Southlake, TX 76092. Listing data from NTREIS via Repliers. Confirm times with the listing agent before you go.</footer>
 </div>
@@ -426,7 +468,11 @@ function paintSum() {
   $("valBeds").textContent = [state.beds && `${state.beds}+ bd`, state.baths && `${state.baths}+ ba`].filter(Boolean).join(" · ") || "Any";
   const more = ["hood", "type", "oh", "time", "minPrice", "maxPrice", "beds", "baths"].filter((k) => JSON.stringify(state[k]) !== JSON.stringify(DEFAULTS[k])).length;
   const when = { weekend: "This weekend", week: "Next 7 days", custom: "Custom dates" }[state.range];
-  $("fzSum").textContent = [state.city.length ? state.city.join(", ") : "No city picked", when, more && `${more} more`].filter(Boolean).join(" · ");
+  const where = state.city.length ? state.city[0] + (state.city.length > 1 ? ` +${state.city.length - 1}` : "") : "";
+  $("fzSum").innerHTML = (where ? `<span class="fz-pill">${esc(where)}</span>` : '<span class="fz-pill none">Pick a city</span>')
+    + `<span class="fz-pill">${when}</span>`;
+  $("fzN").textContent = more; $("fzN").hidden = !more; // how many other filters are set, beside the word so it's never cut off
+  $("fzToggle").setAttribute("aria-label", `Filters: ${state.city.join(", ") || "no city picked"}, ${when}${more ? `, ${more} more` : ""}`);
 }
 function paintHoods() {
   const f = $("hoodFilter").value.trim().toLowerCase();
@@ -511,6 +557,8 @@ function render() {
   drawMap();
   paintTray();
 }
+// "Hosted by Jane Host with Sam Second": the Synergy agents on a George & Noonan open house, once it's approved.
+const hostedBy = (x) => `Hosted by ${x.host}${x.secondary ? ` with ${x.secondary}` : ""}`;
 function card({ l, x }) {
   const k = keyOf(l, x), on = picked.has(k);
   const img = l.img ? `<img class="ph" src="${esc(CDN + l.img + "?class=small")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="ph"></div>';
@@ -523,7 +571,7 @@ function card({ l, x }) {
       <div class="w">${esc(l.city)}${l.hood ? " · " + esc(l.hood) : ""} · MLS# ${esc(l.mls)}</div>
       <div class="w"><span class="p">${priceOf(l)}</span>${specs(l) ? " · " + esc(specs(l)) : ""}</div>
       ${l.office || l.agent ? `<div class="w">${esc([l.agent, l.office].filter(Boolean).join(", "))}</div>` : ""}
-      ${l.gn ? '<a class="gnlink" href="/">Request to host a George &amp; Noonan open house →</a>' : ""}
+      ${x.host ? `<div class="host">${esc(hostedBy(x))}</div>` : l.gn ? '<a class="gnlink" href="/">Request to host a George &amp; Noonan open house →</a>' : ""}
     </div></article>`;
 }
 $("list").addEventListener("change", (e) => {
@@ -558,9 +606,9 @@ function drawMap() {
     if (!l.lat || !l.lng) continue;
     const sel = [...picked.values()].some((p) => p.l.mls === l.mls);
     const icon = L.divIcon({ className: "", html: `<div class="mk${l.gn ? " gn" : ""}${sel ? " sel" : ""}">${l.sessions.length}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-    const times = l.sessions.map((x) => `${esc(dayName(x.iso))}, ${esc(span(x))}${x.kind === "broker" ? " (Broker)" : ""}`).join("<br>");
+    const times = l.sessions.map((x) => `${esc(dayName(x.iso))}, ${esc(span(x))}${x.kind === "broker" ? " (Broker)" : ""}${x.host ? `<br><span class="fine">${esc(hostedBy(x))}</span>` : ""}`).join("<br>");
     const ph = l.img ? `<img class="pop-ph" src="${esc(CDN + l.img + "?class=medium")}" alt="" onerror="this.remove()">` : "";
-    const m = L.marker([l.lat, l.lng], { icon }).bindPopup(`${ph}<b>${esc(l.addr)}</b><br>${esc(l.city)} · ${priceOf(l)}<br>${esc(specs(l))}<br><br>${times}`, { minWidth: 220, maxWidth: 240 });
+    const m = L.marker([l.lat, l.lng], { icon }).bindPopup(`${ph}<b>${esc(l.addr)}</b><br>${esc(l.city)} · ${priceOf(l)}<br>${esc(specs(l))}<br><br>${times}`, { minWidth: 220, maxWidth: 240, autoPanPaddingTopLeft: [12, 60], autoPanPaddingBottomRight: [12, 12] });
     m.addTo(layer); markers.set(l.mls, m); pts.push([l.lat, l.lng]);
   }
   if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
@@ -571,6 +619,8 @@ function setView(v) {
   $("viewSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
   if (v === "map") drawMap();
 }
+// The key closes when the map is tapped, so it doesn't sit over the pins.
+$("map").addEventListener("click", () => { $("mapKey").open = false; });
 $("viewSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
 
 // ---- Tour: route and share -----------------------------------------------------------------

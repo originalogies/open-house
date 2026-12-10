@@ -3,6 +3,8 @@
 import { repliers, normalize, BOARD_AGENT_IDS } from "./listings.mjs";
 import { chicagoNow, addDays, fmtHour } from "./time.mjs";
 import { weekSatOf, dayMeta } from "./week.mjs";
+import { listRequests } from "./requests.mjs";
+import { addressKey } from "./homes.mjs";
 
 // The cities George & Noonan work in most, shown first in the city picker. Any NTREIS city can still be searched.
 export const PRIORITY_CITIES = ["Southlake", "Colleyville", "Grapevine", "Keller", "Northlake", "Westlake", "Roanoke", "Trophy Club"];
@@ -103,6 +105,23 @@ export function finderListing(raw, s, now) {
   };
 }
 
+// Who is hosting George & Noonan's open houses: each session of a G&N listing that an approved request covers gets
+// host (the Synergy agent's name) and secondary (the secondary agent's name, or null). Names only, never emails.
+// A request covers a session on the same listing and day whose hours overlap it. The listing is matched by MLS number,
+// or by address for a request made on a home the team added by hand (its id isn't an MLS number). Changes the listings given.
+export function addHosts(listings, requests) {
+  const approved = requests.filter((r) => r.status === "approved" && r.agent?.name);
+  for (const l of listings) {
+    if (!l.gn) continue;
+    for (const x of l.sessions) {
+      const same = (r) => String(r.mls) === String(l.mls) || (!!r.listing?.addr && addressKey(r.listing.addr, r.listing.zip) === addressKey(l.addr, l.zip));
+      const r = approved.find((r) => same(r) && r.iso === x.iso && r.from < x.to && x.from < r.to);
+      if (r) { x.host = r.agent.name; x.secondary = r.secondary?.name || null; }
+    }
+  }
+  return listings;
+}
+
 // ---- Repliers reads, cached for two minutes per search ------------------------------------------
 const cache = new Map();
 async function cached(key, read) {
@@ -131,6 +150,8 @@ export async function search(s, now = new Date()) {
   const byMls = new Map();
   for (const l of raw.listings) { const x = finderListing(l, s, now); if (x && !byMls.has(x.mls)) byMls.set(x.mls, x); }
   const listings = [...byMls.values()];
+  // The requests are read only when a G&N listing is in the results; a failed read leaves the hosts off.
+  if (listings.some((l) => l.gn)) addHosts(listings, await listRequests().catch(() => []));
   const days = [];
   for (let d = s.from; d <= s.to; d = addDays(d, 1)) days.push(dayMeta(d));
   return { search: s, days, listings, truncated: raw.truncated };

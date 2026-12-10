@@ -112,6 +112,25 @@ test("GET /api/finder: homes with matching open houses, G&N listings marked, lan
   assert.equal(d.listings.find((l) => l.mls === "5").lease, true);
 });
 
+test("a G&N open house names the Synergy agent hosting it and the secondary agent, from the approved request", () => {
+  const listing = (mls, gn) => ({ mls, gn, sessions: [{ iso: "2026-12-12", from: 13, to: 16, kind: "public" }, { iso: "2026-12-13", from: 13, to: 15, kind: "public" }] });
+  const req = (extra) => ({ status: "approved", mls: "2", iso: "2026-12-12", from: 13, to: 15, agent: { name: "Jane Host", email: "jane@synergyrealtors.com" }, ...extra });
+  const [gn, other] = f.addHosts([listing("2", true), listing("9", false)], [
+    req({ secondary: { name: "Sam Second", email: "sam@synergyrealtors.com" } }),
+    req({ iso: "2026-12-13", status: "pending" }), // not approved yet
+    req({ mls: "9" }), // not a G&N listing
+  ]);
+  assert.deepEqual(gn.sessions[0], { iso: "2026-12-12", from: 13, to: 16, kind: "public", host: "Jane Host", secondary: "Sam Second" }, "overlapping hours are enough");
+  assert.equal(gn.sessions[1].host, undefined, "a request still waiting names nobody");
+  assert.equal(other.sessions[0].host, undefined);
+  assert.ok(!JSON.stringify(gn).includes("@"), "no emails");
+  const solo = f.addHosts([listing("2", true)], [req({ from: 16, to: 18 }), req({ iso: "2026-12-13" })])[0];
+  assert.equal(solo.sessions[0].host, undefined, "back-to-back hours don't overlap");
+  assert.deepEqual([solo.sessions[1].host, solo.sessions[1].secondary], ["Jane Host", null]);
+  const byHand = f.addHosts([{ ...listing("2", true), addr: "100 Main Street", zip: "76092" }], [req({ mls: "Habc1234567", listing: { addr: "100 Main St.", zip: "76092" } })])[0];
+  assert.equal(byHand.sessions[0].host, "Jane Host", "a request on a team-added home is matched by address");
+});
+
 test("GET /api/finder/options: priority cities first, then every city with an open house; neighborhoods for the cities picked", async () => {
   let d = await (await get("/api/finder/options")).json();
   assert.deepEqual(d.cities.slice(0, f.PRIORITY_CITIES.length).map((c) => c.name), f.PRIORITY_CITIES);
