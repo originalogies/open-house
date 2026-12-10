@@ -22,10 +22,15 @@
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/nav.css">
 <link rel="stylesheet" href="/dialog.css">
+<link rel="stylesheet" href="/finder-news.css">
 <style>
 /* Open House Finder: every open house on the MLS (not just George & Noonan's) in the cities and neighborhoods an
    agent picks. Data: /api/finder and /api/finder/options (netlify/lib/finder.mjs), live from Repliers. */
 .signed-out .wrap{visibility:hidden}
+/* The (i) beside the heading replays the Finder's demo (finder-news.js). */
+.how-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;margin-left:2px;padding:0;border:0;border-radius:50%;background:none;color:var(--accent);vertical-align:middle;cursor:pointer}
+.how-btn:hover{background:var(--accent-soft)}
+.how-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .fz{padding:18px;margin-bottom:18px}
 .fz-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 18px}
 .fz .label{margin:0 0 6px}
@@ -176,7 +181,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
 </header>
 <div class="wrap">
   <section class="intro">
-    <h1>Open House Finder</h1>
+    <h1>Open House Finder <button type="button" class="how-btn" id="howBtn" aria-label="How the Open House Finder works" title="How it works"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg></button></h1>
   </section>
 
   <section class="card fz" id="fz" aria-label="Search">
@@ -317,6 +322,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="/nav.js"></script>
 <script src="/dialog.js"></script>
+<script src="/finder-news.js"></script>
 <script src="/auth.js"></script>
 <script>
 const CDN = "https://cdn.repliers.io/";
@@ -684,6 +690,8 @@ function dialog(title, body, actions = "") {
   document.body.append(d); d.showModal();
   return d;
 }
+
+$("howBtn").onclick = () => OHFinderNews.show(null, { how: true });
 
 // ---- Start ----------------------------------------------------------------------------------
 fillPrices();

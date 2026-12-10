@@ -144,14 +144,19 @@ const baths = (d = {}) => {
   return half > 0 && half < 10 && half <= total ? ((total - half) * 10 + half) / 10 : total;
 };
 
+// Listings the MLS feed puts in the wrong place on the map, by MLS number: [latitude, longitude] of the right one.
+//   21136267, 200 Murano Place, Southlake (Carillon Parc): the feed's point is 200 Miron Drive, about 2 miles away (a
+//   look-alike street name). Murano Place is a new street with no house numbers mapped yet, so this is its middle.
+const MAP_FIXES = { "21136267": [32.96428, -97.14955] };
+
 export function normalize(l) {
-  const a = l.address || {};
+  const a = l.address || {}, fix = MAP_FIXES[String(l.mlsNumber)];
   const street = [a.streetNumber, a.streetDirectionPrefix, a.streetName, a.streetSuffix, a.streetDirection].filter(Boolean).join(" ");
   return {
     mls: String(l.mlsNumber),
     addr: [street, a.unitNumber && `#${a.unitNumber}`].filter(Boolean).join(" "),
     city: a.city || "", zip: String(a.zip || "").slice(0, 5),
-    lat: coord(l.map?.latitude), lng: coord(l.map?.longitude),
+    lat: fix ? fix[0] : coord(l.map?.latitude), lng: fix ? fix[1] : coord(l.map?.longitude),
     price: num(l.listPrice), dom: Math.round(num(l.daysOnMarket ?? l.simpleDaysOnMarket)),
     bd: num(l.details?.numBedrooms), ba: baths(l.details), sf: Math.round(num(l.details?.sqft)),
     img: (l.images && l.images[0]) || "",

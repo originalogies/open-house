@@ -131,6 +131,13 @@ test("a G&N open house names the Synergy agent hosting it and the secondary agen
   assert.equal(byHand.sessions[0].host, "Jane Host", "a request on a team-added home is matched by address");
 });
 
+test("a listing the MLS feed maps to the wrong place is shown where it really is", async () => {
+  const { normalize } = await import("../netlify/lib/listings.mjs");
+  const murano = normalize({ ...home("21136267"), map: { latitude: 32.940124, longitude: -97.125841 } }); // 200 Miron Drive
+  assert.deepEqual([murano.lat, murano.lng], [32.96428, -97.14955], "200 Murano Place, in Carillon Parc");
+  assert.deepEqual([normalize(home("1")).lat, normalize(home("1")).lng], [32.94, -97.13], "every other listing keeps the feed's point");
+});
+
 test("GET /api/finder/options: priority cities first, then every city with an open house; neighborhoods for the cities picked", async () => {
   let d = await (await get("/api/finder/options")).json();
   assert.deepEqual(d.cities.slice(0, f.PRIORITY_CITIES.length).map((c) => c.name), f.PRIORITY_CITIES);
