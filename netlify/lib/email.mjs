@@ -39,6 +39,8 @@ export const emailPhotoUrl = (req) => {
   return `${site(req)}/.netlify/images?url=${encodeURIComponent(src)}&w=1072&h=715&fit=cover&fm=jpg&q=80`;
 };
 
+const mapUrl = (l) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${l.addr}, ${l.city}, TX ${l.zip || ""}`.trim())}`;
+
 export function fields(req, extra = {}) {
   const l = req.listing;
   const d = dayMeta(req.iso);
@@ -46,7 +48,7 @@ export function fields(req, extra = {}) {
     address: l.addr, city: l.city, zip: l.zip, mls_number: l.mls, list_price: money(l.price),
     photo_url: emailPhotoUrl(req),
     // By address: requests saved before the coordinate fix carry a longitude without its minus sign.
-    map_url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${l.addr}, ${l.city}, TX ${l.zip}`)}`,
+    map_url: mapUrl(l),
     listing_url: site(req),
     request_id: req.id, day_name: d.label, date: d.date, time_range: fmtRange(req.from, req.to),
     received_at: fmtReceived(req.createdAt), agent_notes: req.notes || "",
@@ -173,34 +175,67 @@ export const sendReminder = async (req) => {
   });
 };
 
-// Declines have no template yet: short plain note to the agent, with the team's reason when they gave one.
+// ---- emails laid out by the Notice template (6) -----------------------------
+// Everything below that isn't one of templates 1 to 5 goes through notice(), so every email has the same look as the
+// Confirmed email: logo, heading, photo, a details table, the small print. Only the wording differs.
+const esc = Handlebars.escapeExpression;
+const when = (iso, from, to) => { const d = dayMeta(iso); return `${d.label}, ${d.date}, ${fmtRange(from, to)}`; };
+const team = (byName) => `The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""}`;
+const REPLY = "Reply to this email with any questions.";
+// The calendar file, unless Google Calendar already has the change (then undefined: no attachments).
+const calendarFile = (req, google) => (google ? undefined : [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }]);
+const row = (label, value) => ({ label, value });
+const lines = (s) => esc(s).replace(/\n/g, "<br>");
+// The details table: the home, when, and who's on it. `was`: the day and hours before a time change, shown under the new ones.
+const details = (req, { was = null } = {}) => {
+  const l = req.listing, d = dayMeta(req.iso);
+  return [
+    row("Property", `<a href="${esc(mapUrl(l))}" style="color:#1E5B4F;text-decoration:underline;">${esc(l.addr)}<br>${esc(l.city)}${l.zip ? `, TX ${esc(l.zip)}` : ""}</a>`),
+    row("MLS#", esc(req.mls || l.mls || "")),
+    ...(was ? [row("New date and time", `<b>${d.label}, ${d.date}<br>${fmtRange(req.from, req.to)}</b>`),
+      row("Was", `<span style="color:#5A6570;">${dayMeta(was.iso).label}, ${dayMeta(was.iso).date}<br>${fmtRange(was.from, was.to)}</span>`)]
+      : [row("Date and time", `${d.label}, ${d.date}<br>${fmtRange(req.from, req.to)}`)]),
+    row("Hosting agent", `${esc(req.agent.name)}<br>${esc(req.agent.email)}`),
+    ...(req.secondary?.email ? [row("Secondary agent", `${esc(req.secondary.name)}<br>${esc(req.secondary.email)}`)] : []),
+  ];
+};
+// intro, footnote and the rows' values are HTML, already escaped; heading, preheader, note and noteBy are plain text.
+const notice = (req, { heading, preheader = "", intro, note = "", noteBy = "", rows = details(req), button = null, footnote = "" }) =>
+  compile.notice({
+    heading, preheader, intro, footnote, rows, note: note ? lines(note) : "", note_by: noteBy || "The team",
+    photo_url: req.listing.img ? emailPhotoUrl(req) : "", address: req.listing.addr, city: req.listing.city,
+    button_url: button?.url || "", button_label: button?.label || "",
+  });
+const openRequest = (req) => ({ url: `${site(req)}/respond/?id=${req.id}`, label: "Open the request" });
+
+// Declined -> agent, with the team's reason when they gave one.
 export const sendDeclined = (req) => {
   const l = req.listing, d = dayMeta(req.iso);
-  const esc = Handlebars.escapeExpression, p = "font-family:Arial,sans-serif;font-size:15px;line-height:23px;color:#16202A;";
-  const reason = req.declineReason
-    ? `<div style="${p}margin:0 0 14px;padding:12px 16px;background:#F4F5F3;border-left:3px solid #9A7A3A;border-radius:4px;"><b>${esc(req.decidedByName || "The team")} wrote:</b><br>${esc(req.declineReason).replace(/\n/g, "<br>")}</div>` : "";
   return send({
     to: req.agent.email, replyTo: TEAM_TO()[0],
     subject: `Update on your open house request: ${place(l)}, ${d.label} ${d.date}`,
-    html: `<p style="${p}margin:0 0 14px;">Hi ${esc((req.agent.name || "").split(" ")[0])},<br><br>The George &amp; Noonan team couldn't confirm your open house request for ${esc(place(l))} on ${d.label}, ${d.date}, ${fmtRange(req.from, req.to)}.</p>${reason}<p style="${p}margin:0;">Reply to this email if you'd like to try a different day or time.</p>`,
+    html: notice(req, {
+      heading: "We couldn't confirm your request", preheader: "Reply to try a different day or time.",
+      intro: `Hi ${esc(firstOf(req.agent.name))},<br><br>The George &amp; Noonan team couldn't confirm your open house request for ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}.`,
+      note: req.declineReason, noteBy: req.decidedByName,
+      footnote: "Reply to this email if you'd like to try a different day or time.",
+    }),
   });
 };
 
 // ---- changes after approval ------------------------------------------------
-const plain = (html) => `<p style="font-family:Arial,sans-serif;font-size:15px;line-height:23px;color:#16202A;">${html}</p>`;
-// The calendar file, unless Google Calendar already has the change (then undefined: no attachments).
-const calendarFile = (req, google) => (google ? undefined : [{ filename: "open-house.ics", content: Buffer.from(ics(req)).toString("base64") }]);
-const when = (iso, from, to) => { const d = dayMeta(iso); return `${d.label}, ${d.date}, ${fmtRange(from, to)}`; };
-
 // Team changed the time of an approved open house -> agent, secondary agent + team, with an updated calendar invite.
 export const sendUpdated = (req, before, byName, { google = false } = {}) => {
-  const l = req.listing, esc = Handlebars.escapeExpression;
+  const l = req.listing;
   return send({
     to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Updated: open house at ${place(l)}, now ${when(req.iso, req.from, req.to)}`,
-    html: plain(`Hi ${esc(firstOf(req.agent.name))}${req.secondary ? ` and ${esc(firstOf(req.secondary.name))}` : ""},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} changed your open house at ${esc(place(l))}.<br><br>
-      <b>Was:</b> ${esc(when(before.iso, before.from, before.to))}<br><b>Now:</b> ${esc(when(req.iso, req.from, req.to))}<br><br>
-      ${google ? "Google Calendar has moved the event on your calendar." : "The attached calendar invite updates the event on your calendar."} Your access details are unchanged; you'll get a reminder the day before. Reply to this email with any questions.`),
+    html: notice(req, {
+      heading: "Your open house time changed", preheader: `Now ${when(req.iso, req.from, req.to)}. Was ${when(before.iso, before.from, before.to)}.`,
+      intro: `Hi ${esc(firstOf(req.agent.name))}${req.secondary ? ` and ${esc(firstOf(req.secondary.name))}` : ""},<br><br>${team(byName)} changed the day or hours of your open house at ${esc(place(l))}.`,
+      rows: details(req, { was: before }),
+      footnote: `${google ? "Google Calendar has moved the event on your calendar." : "The attached calendar invite updates the event on your calendar."} Your access details are unchanged; you'll get a reminder the day before. ${REPLY}`,
+    }),
     attachments: calendarFile(req, google),
   });
 };
@@ -208,12 +243,15 @@ export const sendUpdated = (req, before, byName, { google = false } = {}) => {
 // Approved open house cancelled by the team (atRequest: because the agent asked) -> agent, secondary agent + team,
 // with a calendar cancellation.
 export const sendCancelled = (req, byName, atRequest, { google = false } = {}) => {
-  const l = req.listing, esc = Handlebars.escapeExpression;
+  const l = req.listing;
   return send({
     to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Cancelled: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`The open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""} has been cancelled${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ` at ${esc(req.agent.name)}'s request` : ""}.<br><br>
-      ${google ? "Google Calendar has taken it off your calendar." : "The attached file removes it from your calendar."} Those hours are open again for other requests.`),
+    html: notice(req, {
+      heading: "Open house cancelled", preheader: "It's off the calendar, and those hours are open again.",
+      intro: `The open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""} has been cancelled${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ` at ${esc(req.agent.name)}'s request` : ""}.`,
+      footnote: `${google ? "Google Calendar has taken it off your calendar." : "The attached file removes it from your calendar."} Those hours are open again for other requests.`,
+    }),
     attachments: calendarFile(req, google),
   });
 };
@@ -221,31 +259,35 @@ export const sendCancelled = (req, byName, atRequest, { google = false } = {}) =
 // The team added, changed or took off the secondary agent on an approved open house that's still to come
 // (setSecondary in actions.mjs). The new secondary agent gets the Confirmed email (sendConfirmed with `to`);
 // these tell the rest.
-const secondaryChange = (old, now) => {
-  const esc = Handlebars.escapeExpression;
-  return !old ? ["added", `added ${esc(now.name)} as the secondary agent on`]
+const secondaryChange = (old, now) =>
+  !old ? ["added", `added ${esc(now.name)} as the secondary agent on`]
     : !now ? ["removed", `took ${esc(old.name)} off as the secondary agent on`]
     : ["changed", `changed the secondary agent from ${esc(old.name)} to ${esc(now.name)} on`];
-};
 // -> hosting agent, plus the team calendar, with the calendar invite's updated guests.
 export const sendSecondaryChanged = (req, old, byName, { google = false } = {}) => {
-  const l = req.listing, esc = Handlebars.escapeExpression, [verb, did] = secondaryChange(old, req.secondary);
+  const l = req.listing, [verb, did] = secondaryChange(old, req.secondary);
   return send({
     to: withCalendar([req.agent.email]), replyTo: TEAM_TO()[0],
     subject: `Secondary agent ${verb}: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`Hi ${esc(firstOf(req.agent.name))},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} ${did} your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}.${req.secondary ? ` ${esc(firstOf(req.secondary.name))} has been sent the confirmation with the access details.` : ""}<br><br>
-      ${google ? "Google Calendar has updated the event's guests." : "The attached calendar invite updates the event."} Reply to this email with any questions.`),
+    html: notice(req, {
+      heading: `Secondary agent ${verb}`,
+      intro: `Hi ${esc(firstOf(req.agent.name))},<br><br>${team(byName)} ${did} your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}.${req.secondary ? ` ${esc(firstOf(req.secondary.name))} has been sent the confirmation with the access details.` : ""}`,
+      footnote: `${google ? "Google Calendar has updated the event's guests." : "The attached calendar invite updates the event."} ${REPLY}`,
+    }),
     attachments: calendarFile(req, google),
   });
 };
 // -> the secondary agent taken off, with a calendar cancellation for them.
 export const sendSecondaryRemoved = (req, old, byName, { google = false } = {}) => {
-  const l = req.listing, esc = Handlebars.escapeExpression;
+  const l = req.listing;
   return send({
     to: old.email, replyTo: TEAM_TO()[0],
     subject: `Update: you're off the open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`Hi ${esc(firstOf(old.name))},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} took you off the open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} as the secondary agent. ${esc(req.agent.name)} is still hosting it.<br><br>
-      ${google ? "Google Calendar has taken it off your calendar." : "The attached file removes it from your calendar."} Reply to this email with any questions.`),
+    html: notice(req, {
+      heading: "You're off this open house", preheader: `${req.agent.name} is still hosting it.`,
+      intro: `Hi ${esc(firstOf(old.name))},<br><br>${team(byName)} took you off the open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} as the secondary agent. ${esc(req.agent.name)} is still hosting it.`,
+      footnote: `${google ? "Google Calendar has taken it off your calendar." : "The attached file removes it from your calendar."} ${REPLY}`,
+    }),
     attachments: calendarFile({ ...req, status: "cancelled", secondary: old }, google),
   });
 };
@@ -256,93 +298,115 @@ export const sendSecondaryRemoved = (req, old, byName, { google = false } = {}) 
 // -> the agent who was hosting, with the team's note when they wrote one. Once it's approved it comes with a calendar
 // cancellation for them, or the updated invite when they stay on as the secondary agent; before approval there's no event.
 export const sendHostRemoved = (req, old, byName, note, { google = false, swapped = false } = {}) => {
-  const l = req.listing, esc = Handlebars.escapeExpression, approved = req.status === "approved", now = req.agent.name;
-  const P = "font-family:Arial,sans-serif;font-size:15px;line-height:23px;color:#16202A;", para = (html, gap = 14) => `<p style="${P}margin:0 0 ${gap}px;">${html}</p>`;
-  const team = `The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""}`;
+  const l = req.listing, approved = req.status === "approved", now = req.agent.name;
   const what = approved
-    ? (swapped ? `${team} made ${esc(now)} the hosting agent on your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}. You're still on it as the secondary agent, so the access details you have still apply.`
-      : `${team} moved your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} to ${esc(now)}, who is hosting it now. You don't need to be there.`)
-    : `${team} moved your open house request for ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} to ${esc(now)}.${swapped ? " You're still on it as the secondary agent." : " No action is needed."}`;
-  const wrote = note ? `<div style="${P}margin:0 0 14px;padding:12px 16px;background:#F4F5F3;border-left:3px solid #9A7A3A;border-radius:4px;"><b>${esc(byName || "The team")} wrote:</b><br>${esc(note).replace(/\n/g, "<br>")}</div>` : "";
+    ? (swapped ? `${team(byName)} made ${esc(now)} the hosting agent on your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}. You're still on it as the secondary agent, so the access details you have still apply.`
+      : `${team(byName)} moved your open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} to ${esc(now)}, who is hosting it now. You don't need to be there.`)
+    : `${team(byName)} moved your open house request for ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} to ${esc(now)}.${swapped ? " You're still on it as the secondary agent." : " No action is needed."}`;
   const cal = !approved ? "" : swapped ? (google ? "Google Calendar has updated the event's guests. " : "The attached calendar invite updates the event. ")
     : google ? "Google Calendar has taken it off your calendar. " : "The attached file removes it from your calendar. ";
   return send({
     to: old.email, replyTo: TEAM_TO()[0],
     subject: approved ? `Update: ${now} is now hosting the open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`
       : `Update on your open house request: ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: para(`Hi ${esc(firstOf(old.name))},<br><br>${what}`) + wrote + para(`${cal}Reply to this email with any questions.`, 0),
+    html: notice(req, {
+      heading: approved ? `${now} is now hosting this open house` : "Your request moved to another agent",
+      intro: `Hi ${esc(firstOf(old.name))},<br><br>${what}`, note, noteBy: byName,
+      footnote: `${cal}${REPLY}`,
+    }),
     attachments: approved ? calendarFile(swapped ? req : { ...req, status: "cancelled", agent: old }, google) : undefined,
   });
 };
 // -> the secondary agent (unless that's the agent who was hosting, who has their own email) and the team, plus the team
 // calendar, with the calendar invite's updated guests. `confirmed`: the new host was sent the confirmation.
 export const sendHostChanged = (req, old, byName, { google = false, swapped = false, confirmed = false } = {}) => {
-  const l = req.listing, esc = Handlebars.escapeExpression, sec = !swapped && req.secondary?.email ? req.secondary : null;
+  const l = req.listing, sec = !swapped && req.secondary?.email ? req.secondary : null;
   return send({
     to: withCalendar([...(sec ? [sec.email] : []), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
     subject: `Hosting agent changed: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`${sec ? `Hi ${esc(firstOf(sec.name))},<br><br>` : ""}The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} changed the hosting agent on the open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} from ${esc(old.name)} to ${esc(req.agent.name)}.${swapped ? ` ${esc(old.name)} stays on as the secondary agent.` : sec ? " You're still the secondary agent." : ""}${confirmed ? ` ${esc(firstOf(req.agent.name))} has been sent the confirmation with the access details.` : ""}<br><br>
-      ${google ? "Google Calendar has updated the event's guests." : "The attached calendar invite updates the event."} Reply to this email with any questions.`),
+    html: notice(req, {
+      heading: "Hosting agent changed", preheader: `${req.agent.name} is hosting it now.`,
+      intro: `${sec ? `Hi ${esc(firstOf(sec.name))},<br><br>` : ""}${team(byName)} changed the hosting agent on the open house at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} from ${esc(old.name)} to ${esc(req.agent.name)}.${swapped ? ` ${esc(old.name)} stays on as the secondary agent.` : sec ? " You're still the secondary agent." : ""}${confirmed ? ` ${esc(firstOf(req.agent.name))} has been sent the confirmation with the access details.` : ""}`,
+      footnote: `${google ? "Google Calendar has updated the event's guests." : "The attached calendar invite updates the event."} ${REPLY}`,
+    }),
     attachments: calendarFile(req, google),
   });
 };
 
 // Team withdrew a request before approving it (atRequest: because the agent asked) -> agent + team.
 export const sendWithdrawn = (req, byName, atRequest) => {
-  const l = req.listing, esc = Handlebars.escapeExpression;
+  const l = req.listing;
   return send({
     to: [req.agent.email, ...TEAM_TO()], replyTo: TEAM_TO()[0],
     subject: `Withdrawn: open house request for ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`${esc(req.agent.name)}'s request for ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} has been withdrawn${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ", as they asked" : ""}. No action is needed.`),
+    html: notice(req, {
+      heading: "Request withdrawn",
+      intro: `${esc(req.agent.name)}'s request for ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))} has been withdrawn${byName ? ` by ${esc(byName)}` : ""}${atRequest ? ", as they asked" : ""}.`,
+      footnote: "No action is needed.",
+    }),
   });
 };
 
 // Agent asked to cancel -> team, with a link to approve the cancellation or keep the open house.
 export const sendCancelRequested = (req) => {
-  const l = req.listing, esc = Handlebars.escapeExpression, c = req.cancelRequest;
-  const link = `${site(req)}/respond/?id=${req.id}`;
+  const l = req.listing, c = req.cancelRequest;
   return send({
     to: TEAM_TO(), replyTo: req.agent.email,
     subject: `Cancellation request: ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`${esc(req.agent.name)} asked to cancel their ${req.status === "approved" ? "approved open house" : "open house request"} at ${esc(place(l))} (MLS# ${esc(req.mls)}) on ${esc(when(req.iso, req.from, req.to))}.<br><br>
-      ${c.reason ? `<b>Reason:</b> ${esc(c.reason)}<br><br>` : ""}Nothing changes until someone on the team answers. <a href="${link}">Open the request</a> to approve the cancellation or keep the open house.`),
+    html: notice(req, {
+      heading: "Cancellation request", preheader: "Approve the cancellation or keep the open house.",
+      intro: `${esc(req.agent.name)} asked to cancel their ${req.status === "approved" ? "approved open house" : "open house request"} at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}.`,
+      rows: [...details(req), ...(c.reason ? [row("Reason", lines(c.reason))] : [])],
+      button: openRequest(req),
+      footnote: "Nothing changes until someone on the team answers. Open the request to approve the cancellation or keep the open house.",
+    }),
   });
 };
 
 // Team kept the open house after the agent asked to cancel -> agent.
 export const sendCancelKept = (req, byName) => {
-  const l = req.listing, esc = Handlebars.escapeExpression;
+  const l = req.listing, approved = req.status === "approved";
   return send({
     to: req.agent.email, replyTo: TEAM_TO()[0],
     subject: `Still on: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
-    html: plain(`Hi ${esc((req.agent.name || "").split(" ")[0])},<br><br>The George &amp; Noonan team${byName ? ` (${esc(byName)})` : ""} kept your ${req.status === "approved" ? "open house" : "open house request"} at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}, so it hasn't been cancelled. Reply to this email to talk it through.`),
+    html: notice(req, {
+      heading: approved ? "Your open house is still on" : "Your request is still open",
+      intro: `Hi ${esc(firstOf(req.agent.name))},<br><br>${team(byName)} kept your ${approved ? "open house" : "open house request"} at ${esc(place(l))} on ${esc(when(req.iso, req.from, req.to))}, so it hasn't been cancelled.`,
+      footnote: "Reply to this email to talk it through.",
+    }),
   });
 };
 
 // Something needs a person: MLS booking failed, needs a login, or stalled -> team.
 export const sendTeamAlert = (req, headline, detail) => {
-  const l = req.listing, esc = Handlebars.escapeExpression;
-  const link = `${site(req)}/respond/?id=${req.id}`;
+  const l = req.listing;
   return send({
     to: TEAM_TO(), replyTo: TEAM_TO()[0],
     subject: `Action needed: MLS ${headline} for ${place(l)}`,
-    html: plain(`<b>MLS ${esc(headline)}</b> for the open house at ${esc(place(l))} (MLS# ${esc(req.mls)}), ${esc(when(req.iso, req.from, req.to))}, hosted by ${esc(req.agent.name)}.<br><br>
-      ${esc(detail || "")}<br><br><a href="${link}">Open the request</a> to see the details and retry.`),
+    html: notice(req, {
+      heading: `Action needed: MLS ${headline}`,
+      intro: `<b>MLS ${esc(headline)}</b> for the open house at ${esc(place(l))}, ${esc(when(req.iso, req.from, req.to))}, hosted by ${esc(req.agent.name)}.${detail ? `<br><br>${esc(detail)}` : ""}`,
+      button: openRequest(req),
+      footnote: "Open the request to see the details and retry.",
+    }),
   });
 };
 
 // The team's Google calendar didn't take a change (gcal.mjs) -> team. `live`: the open house is on (it was being added,
 // moved or its guests changed), so the agents' emails carry the calendar file instead; otherwise it was being removed.
 export const sendCalendarAlert = (req, live, error, calendar) => {
-  const l = req.listing, esc = Handlebars.escapeExpression;
-  const link = `${site(req)}/respond/?id=${req.id}`;
+  const l = req.listing;
   return send({
     to: TEAM_TO(), replyTo: TEAM_TO()[0],
     subject: `Action needed: calendar not updated for ${place(l)}`,
-    html: plain(`<b>Google Calendar didn't ${live ? "update" : "remove"} the open house</b> at ${esc(place(l))}, ${esc(when(req.iso, req.from, req.to))}, hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""}.<br><br>
+    html: notice(req, {
+      heading: "Action needed: calendar not updated",
+      intro: `<b>Google Calendar didn't ${live ? "update" : "remove"} the open house</b> at ${esc(place(l))}, ${esc(when(req.iso, req.from, req.to))}, hosted by ${esc(req.agent.name)}${req.secondary ? ` with ${esc(req.secondary.name)}` : ""}.<br><br>
       ${esc(error)}.<br><br>
-      ${live ? `The agents' emails carry a calendar file instead, so they have it on their own calendars. Put it on ${esc(calendar)} by hand.` : `Take it off ${esc(calendar)} by hand.`}
-      <a href="${site(req)}/admin/#settings/calendar">Settings &gt; Calendar</a> in the Admin Console checks the connection. <a href="${link}">Open the request</a>.`),
+      ${live ? `The agents' emails carry a calendar file instead, so they have it on their own calendars. Put it on ${esc(calendar)} by hand.` : `Take it off ${esc(calendar)} by hand.`}`,
+      button: openRequest(req),
+      footnote: `<a href="${site(req)}/admin/#settings/calendar" style="color:#1E5B4F;">Settings &gt; Calendar</a> in the Admin Console checks the connection.`,
+    }),
   });
 };
 
@@ -358,21 +422,22 @@ export const sendFeedbackAsk = (req, reminder) =>
 
 // Agent sent feedback -> team@georgeandnoonan.com (FEEDBACK_TO). Flagged for the broker: the subject says so.
 export const sendFeedbackToTeam = (req) => {
-  const l = req.listing, f = req.feedback, esc = Handlebars.escapeExpression;
-  const para = (s) => esc(s).replace(/\n/g, "<br>");
+  const l = req.listing, f = req.feedback;
   const interest = { lots: "Lots", some: "Some", little: "Little" }[f.interest] || f.interest;
   const price = { high: "Too high", right: "About right", value: "Good value", none: "Didn't come up" }[f.price] || "";
-  const block = (label, text) => `<b>${label}</b><br>${text ? para(text) : "Nothing noted"}<br><br>`;
   const photos = (f.photos || []).length;
   return send({
     to: FEEDBACK_TO(), replyTo: req.agent.email,
     subject: `${f.brokerFlag ? "⚠ Flagged for broker: " : "Open house feedback: "}${l.addr}, ${dayMeta(req.iso).label} ${dayMeta(req.iso).date}`,
-    html: plain(`${f.brokerFlag ? `<b style="color:#A12B2B;">⚠ ${esc(req.agent.name)} flagged this for the broker.</b><br><br>` : ""}
-      <b>${esc(req.agent.name)}</b>${req.secondary ? ` (with ${esc(req.secondary.name)}, secondary agent)` : ""} hosted the open house at ${esc(l.addr)} (MLS# ${esc(req.mls)}) on ${esc(when(req.iso, req.from, req.to))}.<br><br>
-      <b>Groups:</b> ${f.visitors}<br><b>Level of Interest:</b> ${esc(interest)}<br><b>Price:</b> ${esc(price)}<br><br>
-      ${block("What guests liked", f.liked)}${block("What guests didn't like", f.disliked)}${f.forSeller ? block("Additional feedback", f.forSeller) : ""}
-      <b>Notes for the team</b><br>${f.teamNotes ? para(f.teamNotes) : "None"}<br><br>
-      ${photos ? `${photos} photo${photos === 1 ? "" : "s"} attached. See them in the Admin Console under Feedback.<br><br>` : ""}
-      Reply to this email to reach ${esc((req.agent.name || "").split(" ")[0])}.`),
+    html: notice(req, {
+      heading: "Open house feedback", preheader: `${f.visitors} groups. Interest: ${interest}.`,
+      intro: `${f.brokerFlag ? `<b style="color:#A12B2B;">⚠ ${esc(req.agent.name)} flagged this for the broker.</b><br><br>` : ""}<b>${esc(req.agent.name)}</b>${req.secondary ? ` (with ${esc(req.secondary.name)}, secondary agent)` : ""} hosted the open house at ${esc(l.addr)} on ${esc(when(req.iso, req.from, req.to))}.`,
+      rows: [...details(req),
+        row("Groups", esc(f.visitors)), row("Level of interest", esc(interest)), row("Price", esc(price)),
+        row("What guests liked", f.liked ? lines(f.liked) : "Nothing noted"), row("What guests didn't like", f.disliked ? lines(f.disliked) : "Nothing noted"),
+        ...(f.forSeller ? [row("Additional feedback", lines(f.forSeller))] : []),
+        row("Notes for the team", f.teamNotes ? lines(f.teamNotes) : "None")],
+      footnote: `${photos ? `${photos} photo${photos === 1 ? "" : "s"} attached. See them in the Admin Console under Feedback. ` : ""}Reply to this email to reach ${esc(firstOf(req.agent.name))}.`,
+    }),
   });
 };

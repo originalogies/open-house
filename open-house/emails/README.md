@@ -11,7 +11,11 @@ All emails send from openhouse@synergyrealtors.com. Merge fields use `{{double_b
 | 5 | Feedback Request | Hosting agent | As an approved open house ends (only within 3 days of it) | How did your open house at {{address}} go? |
 | 5 | Feedback Reminder (same template, `is_reminder`) | Hosting agent | Once, 3 hours after it ends if no feedback yet, or when the team presses "Email a reminder" | Reminder: how did your open house at {{address}} go? |
 
-The reminders job runs on the hour and half hour, which is when open houses end, so the feedback request goes out as the open house ends. The team's copy of an agent's feedback has no HTML template; it's a short email built in `netlify/lib/email.mjs`:
+| 6 | Notice | Varies | Every other email: time changed, cancelled, secondary agent and hosting agent changes, declined, withdrawn, cancellation requests, the team's alerts and the team's copy of feedback | Set in `netlify/lib/email.mjs` |
+
+Template 6 is one layout shared by every email that isn't 1 to 5, so they all look like the Confirmed email (logo, heading, photo, details table). Its subject, recipients and wording are in `netlify/lib/email.mjs` (`notice()` and the `send...` functions that call it); a new email should use it rather than plain HTML.
+
+The reminders job runs on the hour and half hour, which is when open houses end, so the feedback request goes out as the open house ends. The team's copy of an agent's feedback uses template 6:
 
 | Email | Sent to | Trigger | Subject |
 |-------|---------|---------|---------|
@@ -44,7 +48,7 @@ Instructions: `instructions` (list of general notes), `access_details` (gate, lo
 
 ## Logo
 
-All five templates use the George & Noonan logo (`gn-logo.png`, included here). The templates load it from https://open-house.synergyrealtors.com/gn-logo.png (the copy in `portal/`). If you host it elsewhere, update the `src` in each template and rerun `npm run build:templates`.
+All six templates use the George & Noonan logo (`gn-logo.png`, included here). The templates load it from https://open-house.synergyrealtors.com/gn-logo.png (the copy in `portal/`). If you host it elsewhere, update the `src` in each template and rerun `npm run build:templates`.
 
 ## Texts
 
