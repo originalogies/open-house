@@ -294,6 +294,12 @@ span.req{color:var(--danger);font-weight:700} /* the required-field asterisk; re
 button.tip-i{position:relative;padding:0;background:none;cursor:help;font-family:inherit}
 button.tip-i::after{content:"";position:absolute;inset:-14px} /* a 44px tap area around the small icon */
 @media (hover:hover){.tip:hover .tip-text{opacity:1;visibility:visible}}
+/* Refresh on Listings: when Repliers was last checked, shown over the button. It opens under the button's right edge. */
+.feed .tip-text{left:auto;right:0;max-width:min(320px,80vw);font-weight:400}
+.tip-lead{display:block;font-weight:600;margin-bottom:4px}
+/* Archive, at the end of a listing's switches (admins); an archived home's card under the Archived filter. */
+.lcard .toggles .archive{margin-left:auto;font-size:.88rem;color:var(--muted)}
+.lcard.archived .photo img{filter:grayscale(1);opacity:.55}
 .lcard .two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
 .lcard .foot{display:flex;gap:12px;align-items:center;margin-top:14px}
 .lcard .mls-oh{font-size:.85rem;color:var(--brass);margin-top:4px}

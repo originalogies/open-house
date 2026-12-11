@@ -177,3 +177,37 @@ test("Requests, a request's page and Add a request flag open houses at homes off
   assert.equal(homes["21417547"].offMls.status, "Canceled");
   assert.equal(homes["21000001"].offMls, null);
 });
+
+test("an admin archives a home: it leaves the Listings page and the portal until it's restored", async () => {
+  await save("21000001", { offered: true, priority: true, instr: ["Lock the back gate."] });
+  assert.ok((await portal())["21000001"]);
+
+  assert.equal((await save("21000001", { archived: true })).archived, today);
+  let d = await call(inventoryApi, "GET", "/api/inventory/listings", BOSS);
+  assert.ok(!d.listings.some((l) => l.mls === "21000001"), "off the list of listings");
+  assert.deepEqual(d.archived.map((l) => [l.mls, l.archived, l.offered]), [["21000001", today, false]], "admins find it under Archived, unpublished");
+  assert.ok(!(await portal())["21000001"], "agents don't see it");
+  await save("21000001", { offered: true }); // an archived home can't be published
+  assert.ok(!(await portal())["21000001"]);
+
+  await save("21000001", { archived: false });
+  d = await call(inventoryApi, "GET", "/api/inventory/listings", BOSS);
+  const back = d.listings.find((l) => l.mls === "21000001");
+  assert.deepEqual([back.archived, back.offered, back.priority, back.instr], [null, false, true, ["Lock the back gate."]], "restored unpublished, settings kept");
+  assert.deepEqual(d.archived, []);
+});
+
+test("only admins archive, and only they are sent the archived homes", async () => {
+  process.env.TEAM_EMAILS = "tess@synergyrealtors.com";
+  const TESS = `oh_session=${makeSession({ email: "tess@synergyrealtors.com", name: "Tess Team" })}`;
+  const put = (body) => inventoryApi(new Request("https://open-house.synergyrealtors.com/api/inventory/listings", { method: "PUT",
+    headers: { cookie: TESS, "content-type": "application/json", origin: "https://open-house.synergyrealtors.com" }, body: JSON.stringify(body) }));
+  assert.equal((await put({ mls: "21000001", archived: true })).status, 403);
+  assert.equal((await put({ mls: "21000001", priority: false })).status, 200, "other changes are still theirs to make");
+
+  await save("21000001", { archived: true });
+  const d = await call(inventoryApi, "GET", "/api/inventory/listings", TESS);
+  assert.ok(!d.listings.some((l) => l.mls === "21000001") && d.archived === undefined);
+  await save("21000001", { archived: false });
+  process.env.TEAM_EMAILS = "";
+});

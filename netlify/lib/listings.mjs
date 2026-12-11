@@ -202,7 +202,9 @@ const infoStore = () => getStore({ name: "open-house-listing-info", consistency:
 // vacant: no one lives in the home (no occupants). Shown to agents as a "Vacant" tag.
 // Off the MLS (see offState): offMarked, the date the team marked it off; backOn, the date they expect it back;
 // offMlsOkWeek, the week they published it anyway after the warning (agents see it only then).
-const blank = { offeredWeek: null, priorityWeek: null, days: ["sat", "sun"], instr: [], access: "", vacant: false, offMarked: null, backOn: null, offMlsOkWeek: null };
+// archived: the date an admin archived it. An archived home is left off the Listings page (admins find it under
+// Archived and can restore it) and agents don't see it; its other settings are kept for when it's restored.
+const blank = { offeredWeek: null, priorityWeek: null, days: ["sat", "sun"], instr: [], access: "", vacant: false, offMarked: null, backOn: null, offMlsOkWeek: null, archived: null };
 
 export const getInfo = async (mls) => ({ ...blank, ...((await infoStore().get(`mls/${mls}`, { type: "json" }).catch(() => null)) || {}) });
 export const saveInfo = (mls, info) => infoStore().setJSON(`mls/${mls}`, info);
@@ -268,7 +270,7 @@ export async function offeredListings(week) {
   const [{ list }, stored] = await Promise.all([catalog(week), storedInfo()]);
   const info = infoFor(list.map((x) => x.n.mls), stored), today = chicagoNow().date;
   return list.map((x) => ({ x, i: info[x.n.mls], off: offState(x, info[x.n.mls], today) }))
-    .filter(({ i, off }) => i.offeredWeek === week.satIso && agentsSee(off, i, week))
+    .filter(({ i, off }) => i.offeredWeek === week.satIso && !i.archived && agentsSee(off, i, week))
     .map(({ x, i, off }) => ({ ...x.n, priority: i.priorityWeek === week.satIso, days: i.days, instr: i.instr, vacant: !!i.vacant, offMls: !!off, external: x.openHouses }))
     .sort((a, b) => Number(b.priority) - Number(a.priority) || b.price - a.price); // Priority first, then highest price first
 }
@@ -292,6 +294,8 @@ export async function offMlsHomes(week) {
   return new Map(list.map((x) => [x.n.mls, offState(x, info[x.n.mls], today)]).filter(([, s]) => s));
 }
 
+// Every home for the Listings page, the archived ones too (archived: the date); inventory-listings.mjs sets those
+// apart.
 export async function teamListings(week) {
   const [{ list, warning }, stored, updatedAt] = await Promise.all([catalog(week), storedInfo(), feedUpdatedAt().catch(() => null)]);
   const info = infoFor(list.map((x) => x.n.mls), stored), today = chicagoNow().date;
@@ -306,7 +310,7 @@ export async function teamListings(week) {
     checkedAt: !warning && cache.at ? new Date(cache.at).toISOString() : null,
     // Homes off the MLS (offMls, from offState) come after the ones on the market; Priority homes first in each.
     listings: list.map((x) => ({
-      ...x.n, ...teamView(info[x.n.mls], week), openHouses: x.openHouses, offMls: offState(x, info[x.n.mls], today),
+      ...x.n, ...teamView(info[x.n.mls], week), openHouses: x.openHouses, offMls: offState(x, info[x.n.mls], today), archived: info[x.n.mls].archived || null,
       // Team-added homes: their photos, and MLS listings at the same address to link to.
       ...(x.home && { photos: x.home.photos.map((p) => ({ id: p, url: photoUrl(x.home.id, p) })), suggestions: linkSuggestions(x.home, mls).map((l) => l.mls) }),
     })).sort((a, b) => Number(!!a.offMls) - Number(!!b.offMls) || Number(b.priority) - Number(a.priority)),

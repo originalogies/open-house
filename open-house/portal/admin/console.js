@@ -1619,10 +1619,15 @@
     const updated = timed
       ? new Date(d.feedUpdatedAt).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).replace(/, (\d+:)/, " at $1")
       : d.feedUpdatedOn ? fmtIso(d.feedUpdatedOn) : "";
-    // Beside Refresh: when the site last asked Repliers (Refresh makes it now), then how far Repliers has caught up
+    // In the note that shows when the pointer is over Refresh: when the site last asked Repliers (Refresh makes it now), then how far Repliers has caught up
     // with the MLS. Repliers takes in MLS changes in batches about 30–40 minutes after they're made, so that second
     // time only moves when a new batch arrives.
     const feedLine = [d.checkedAt && `Checked at ${clock(d.checkedAt)}`, updated && `Repliers has MLS changes up to ${timed ? clock(d.feedUpdatedAt) : updated}`].filter(Boolean).join(" · ");
+    // Homes an admin archived are off the list; admins get them (d.archived) under their own Archived filter.
+    d.archived ||= [];
+    const chips = [...Object.entries(FILTERS).map(([f, [label]]) => [f, label]), ...(me.admin ? [["archived", "Archived"]] : [])];
+    if (!chips.some(([f]) => f === listFilter)) listFilter = "all";
+    const pool = (f) => (f === "archived" ? d.archived : d.listings.filter(FILTERS[f][1]));
     view.innerHTML = `
       <section class="intro"><div><h1>Publish this week's homes</h1>
         <p class="sub">Week of ${esc(d.week.label)} · Requests close ${esc(d.closesLabel)}</p></div>
@@ -1635,24 +1640,39 @@
       ${d.warning ? `<div class="card banner err"><b>Repliers problem:</b> ${esc(d.warning)}</div>` : ""}
       ${stale >= 3 ? `<div class="card banner"><b>Repliers data looks out of date.</b> Last updated ${esc(updated)} (${stale} days ago).</div>` : ""}
       <div class="toolbar">
-        <div class="chips" id="lchips">${Object.entries(FILTERS).map(([f, [label]]) =>
+        <div class="chips" id="lchips">${chips.map(([f, label]) =>
           `<button class="chip" data-f="${f}" aria-pressed="${listFilter === f}">${label} (<span data-n="${f}">0</span>)</button>`).join("")}</div>
         <span class="spacer"></span>
-        <span class="feed"><span class="fine" id="feedLine" title="Repliers, where these listings come from, takes in MLS changes about 30–40 minutes after they're made. Refresh asks Repliers again now.">${esc(feedLine)}</span>
-          <button class="btn small refresh" id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/></svg><span>Refresh</span></button></span>
+        <span class="feed tip"><button class="btn small refresh" id="refresh" aria-describedby="feedTip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/></svg><span>Refresh</span></button>
+          <span class="tip-text" role="tooltip" id="feedTip">${feedLine ? `<span class="tip-lead">${esc(feedLine)}</span>` : ""}Repliers, where these listings come from, takes in MLS changes about 30–40 minutes after they're made. Refresh asks Repliers again now.</span></span>
       </div>
       <div class="listings" id="list"></div>
       <details style="margin-top:28px"><summary class="fine">Check Repliers data</summary>
         <p class="fine">Shows one raw listing so field mapping can be verified.</p>
         <button class="btn ghost small" id="raw">Show sample</button><pre id="rawOut" class="card" style="padding:12px;white-space:pre-wrap;word-break:break-all;font-size:.8rem" hidden></pre></details>`;
 
-    const counts = () => Object.entries(FILTERS).forEach(([f, [, test]]) => { view.querySelector(`[data-n="${f}"]`).textContent = d.listings.filter(test).length; });
+    const counts = () => chips.forEach(([f]) => { view.querySelector(`[data-n="${f}"]`).textContent = pool(f).length; });
     const list = $("list");
     const paint = () => {
       list.innerHTML = "";
-      const shown = d.listings.filter(FILTERS[listFilter][1]);
-      if (!shown.length) list.innerHTML = `<div class="card empty">${{ all: "No active listings found in Repliers.", published: "No homes published yet this week.", unpublished: "Every home is published this week.", off: "No homes are off the MLS." }[listFilter]}</div>`;
-      shown.forEach((l) => list.append(listingCard(l, d, counts, fbFor(l.mls))));
+      const shown = pool(listFilter);
+      if (!shown.length) list.innerHTML = `<div class="card empty">${{ all: "No active listings found in Repliers.", published: "No homes published yet this week.", unpublished: "Every home is published this week.", off: "No homes are off the MLS.", archived: "No archived homes." }[listFilter]}</div>`;
+      shown.forEach((l) => list.append(listingCard(l, d, counts, fbFor(l.mls), setArchived)));
+    };
+    // Archive (admins): the home leaves the list, and agents stop seeing it if it was published. Restore puts it
+    // back, unpublished, with its instructions, access details and other settings as they were.
+    const setArchived = async (l, on) => {
+      if (on && l.offered && !(await OHDialog.confirm({ title: "Archive a published home?", ok: "Archive", cancel: "Cancel",
+        body: `${place(l)} is published this week. Archiving it unpublishes it, so agents stop seeing it. Open houses already requested there stay as they are.` }))) return;
+      await Promise.all([...savers].map((s) => s.flush())); // edits still waiting to save go first
+      const res = await api("PUT", "/api/inventory/listings", { mls: l.mls, archived: on });
+      if (!res.ok) return toast(res.data.message || `Couldn't ${on ? "archive" : "restore"} the home.`, true);
+      const [from, to] = on ? [d.listings, d.archived] : [d.archived, d.listings];
+      from.splice(from.indexOf(l), 1); to.push(l);
+      Object.assign(l, { archived: res.data.archived, offered: false, offMlsOk: false });
+      d.listings.sort((a, b) => Number(!!a.offMls) - Number(!!b.offMls) || Number(b.priority) - Number(a.priority));
+      counts(); paint();
+      toast(on ? `Archived ${place(l)}. It's under Archived if you need it back.` : `Restored ${place(l)}. It's back on the list, unpublished.`);
     };
     $("lchips").onclick = (e) => { const b = e.target.closest(".chip"); if (!b) return; flushSaves(); listFilter = b.dataset.f; $("lchips").querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", c === b)); paint(); };
     $("raw").onclick = async () => { const j = await api("GET", "/api/inventory/listings?raw=1"); const o = $("rawOut"); o.hidden = false; o.textContent = JSON.stringify(j.data, null, 2); };
@@ -1711,7 +1731,7 @@
       <button type="button" class="tip-i" aria-label="About ${esc(text.replace(/ \(.*\)$/, "").toLowerCase())}" aria-describedby="${esc(id)}-tip">i</button>
       <span class="tip-text" role="tooltip" id="${esc(id)}-tip">${esc(note)}</span></span>` : ""}</div>`;
 
-  function listingCard(l, d, onSaved, fb) {
+  function listingCard(l, d, onSaved, fb, setArchived) {
     const c = document.createElement("article"); c.className = "card lcard" + (l.priority ? " pri" : "") + (l.offMls ? " off" : ""); c.dataset.mls = l.mls;
     const oh = l.openHouses.length ? `<div class="mls-oh">Already on the MLS: ${l.openHouses.map((o) => `${SHORT_DAY[o.day] || ""} ${hours(o)}`).join(", ")}</div>` : "";
     // A home off the MLS that's published stays hidden from agents until the team shows it anyway (offMlsOk).
@@ -1727,6 +1747,20 @@
     const facts = () => `${l.teamAdded ? "Added by the team" : `MLS# ${esc(l.mls)}`} · ${money(l.price)}${l.bd ? ` · ${esc(l.bd)} bd / ${esc(l.ba)} ba` : ""}${l.sf ? ` · ${Number(l.sf).toLocaleString()} sq ft` : ""}`;
     const cover = () => (l.img ? `<img src="${esc(photo(l.img, "medium"))}" alt="" loading="lazy">` : "");
     const editable = l.teamAdded && me.admin;
+    // An archived home (admins, under Archived): just what it is, when it was archived, and Restore.
+    if (l.archived) {
+      c.classList.add("archived");
+      c.innerHTML = `
+        <div class="photo">${cover()}</div>
+        <div class="body">
+          <h3><span class="addr">${esc(place(l))}</span><span class="badges"><span class="pill">Archived</span>${l.offMls ? '<span class="pill off">Off the MLS</span>' : ""}${l.teamAdded ? '<span class="pill pending">Not on the MLS yet</span>' : ""}</span></h3>
+          <div class="fine facts">${facts()}</div>
+          <p class="fine">Archived ${esc(fmtDay(l.archived))}. It's off the list of listings, and agents don't see it.</p>
+          <div class="foot"><button type="button" class="btn small" data-restore>Restore</button></div>
+        </div>`;
+      c.querySelector("[data-restore]").onclick = () => setArchived(l, false);
+      return c;
+    }
     c.innerHTML = `
       <div class="photo">${cover()}</div>
       <div class="body">
@@ -1742,6 +1776,7 @@
             <span class="tip-text" role="tooltip" id="vacTip-${esc(l.mls)}">${esc(VACANT_TIP)} Agents see a Vacant tag on this listing.</span></label>
           ${l.teamAdded ? "" : `<label class="check tip"><input type="checkbox" data-f="offMarked" ${l.offMls ? "checked" : ""} ${byMls() ? "disabled" : ""} aria-describedby="offTip-${esc(l.mls)}"> Off the MLS <span class="tip-i" aria-hidden="true">i</span>
             <span class="tip-text" role="tooltip" id="offTip-${esc(l.mls)}">${esc(offTip())}</span></label>`}
+          ${me.admin ? '<button type="button" class="link archive" data-archive>Archive</button>' : ""}
         </div>
         ${l.teamAdded ? "" : `<div class="backon" ${l.offMls ? "" : "hidden"}><label for="backOn-${esc(l.mls)}">Back on the market about</label>
           <input type="date" class="field" id="backOn-${esc(l.mls)}" data-f="backOn" value="${esc(l.offMls?.backOn || "")}"><span class="fine">Optional</span></div>`}
@@ -1809,6 +1844,7 @@
       if (e.target.closest("[data-anyway]") && (await askAnyway({ title: "Show this home to agents?", ok: "Show to agents" }))) settings.now();
     };
     if (q("backOn")) q("backOn").onchange = settings.now;
+    if (me.admin) c.querySelector("[data-archive]").onclick = () => setArchived(l, true);
     dayBtns.forEach((b) => { b.onclick = () => { b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); settings.now(); }; });
     ["instr", "access"].forEach((f) => { q(f).oninput = settings.soon; q(f).onblur = settings.flush; });
     if (editable) wireHomeEditor(c, l, d, { settings, badges, facts, cover });
