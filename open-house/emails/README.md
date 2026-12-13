@@ -1,6 +1,6 @@
 # Open house email templates
 
-All emails send from openhouse@synergyrealtors.com. Merge fields use `{{double_braces}}` (Handlebars syntax).
+All emails send from openhouse@mail.synergyrealtors.com. Merge fields use `{{double_braces}}` (Handlebars syntax).
 
 | # | Template | Sent to | Trigger | Subject |
 |---|----------|---------|---------|---------|

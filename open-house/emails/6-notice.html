@@ -10,7 +10,7 @@
             cancelled, secondary agent, hosting agent), declined, withdrawn, cancellation requests, the team's alerts
             and the team's copy of an agent's feedback. Laid out like the Confirmed email: logo, heading, photo, details.
   Subject, recipients and wording: netlify/lib/email.mjs (notice() and the send... functions that call it)
-  From: openhouse@synergyrealtors.com
+  From: openhouse@mail.synergyrealtors.com
   Fields: heading, preheader (plain text). intro, footnote, note and each row's value are HTML that email.mjs has
   already escaped, so they use {{{triple_braces}}}. note_by is who wrote the note. photo_url is empty when the home
   has no photo. button_url and button_label add a button.

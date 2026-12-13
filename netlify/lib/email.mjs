@@ -9,7 +9,12 @@ export const SITE = "https://open-house.synergyrealtors.com";
 // Links in emails point back to the site the request was made on, so local tests link to localhost.
 // Only the production site and localhost are trusted.
 export const siteFor = (origin) => (origin === SITE || /^http:\/\/localhost:\d+$/.test(origin) ? origin : SITE);
-const FROM = "George & Noonan Open Houses <openhouse@synergyrealtors.com>";
+// Sent from the mail.synergyrealtors.com subdomain (its own Resend domain) so automated mail can't hurt the
+// reputation of the root domain people use day to day (owner, 2026-12-13).
+const FROM = "George & Noonan Open Houses <openhouse@mail.synergyrealtors.com>";
+// Replies to emails an agent gets go to the George & Noonan team inbox, whatever TEAM_EMAIL is. Emails sent TO the
+// team (request received, cancel requested, feedback) still reply to the agent, so the team can answer them directly.
+const TEAM_REPLY_TO = "team@georgeandnoonan.com";
 export const TEAM_TO = () => (process.env.TEAM_EMAIL || "team@georgeandnoonan.com").split(",").map((s) => s.trim());
 // The George & Noonan team's calendar: the organizer of every open house's calendar event, listed as a
 // guest, and sent every email that carries the event (Confirmed, Updated, Cancelled) whatever TEAM_EMAIL is.
@@ -145,7 +150,7 @@ export const sendRequestReceived = (req, others) =>
 // Request Sent -> agent (never contains access details).
 export const sendRequestSent = (req) =>
   send({
-    to: req.agent.email, replyTo: TEAM_TO()[0],
+    to: req.agent.email, replyTo: TEAM_REPLY_TO,
     subject: `Request sent: open house at ${place(req.listing)}, ${dayMeta(req.iso).label} ${dayMeta(req.iso).date}`,
     html: compile.requestSent(fields(req)),
   });
@@ -157,7 +162,7 @@ export const sendRequestSent = (req) =>
 export const sendConfirmed = async (req, { to = null, google = false } = {}) => {
   const l = req.listing, d = dayMeta(req.iso), info = await infoOf(req.mls);
   return send({
-    to: to || withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: to || withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_REPLY_TO,
     subject: `Confirmed: open house at ${place(l)}, ${d.label} ${d.date}, ${fmtRange(req.from, req.to)}`,
     html: compile.requestConfirmed(fields(req, { access_details: info.access || "No access details were provided. Ask the George & Noonan team.", instructions: agentInstructions(info.instr),
       ...(google && { ics_url: "", google_calendar: true }) })),
@@ -169,7 +174,7 @@ export const sendConfirmed = async (req, { to = null, google = false } = {}) => 
 export const sendReminder = async (req) => {
   const l = req.listing, info = await infoOf(req.mls);
   return send({
-    to: [...new Set([...agentsOf(req), ...TEAM_TO()])], replyTo: TEAM_TO()[0],
+    to: [...new Set([...agentsOf(req), ...TEAM_TO()])], replyTo: TEAM_REPLY_TO,
     subject: `Reminder: open house at ${place(l)} tomorrow, ${fmtRange(req.from, req.to)}`,
     html: compile.reminder(fields(req, { access_details: info.access || "No access details were provided. Ask the George & Noonan team.", instructions: agentInstructions(info.instr) })),
   });
@@ -212,7 +217,7 @@ const openRequest = (req) => ({ url: `${site(req)}/respond/?id=${req.id}`, label
 export const sendDeclined = (req) => {
   const l = req.listing, d = dayMeta(req.iso);
   return send({
-    to: req.agent.email, replyTo: TEAM_TO()[0],
+    to: req.agent.email, replyTo: TEAM_REPLY_TO,
     subject: `Update on your open house request: ${place(l)}, ${d.label} ${d.date}`,
     html: notice(req, {
       heading: "We couldn't confirm your request", preheader: "Reply to try a different day or time.",
@@ -228,7 +233,7 @@ export const sendDeclined = (req) => {
 export const sendUpdated = (req, before, byName, { google = false } = {}) => {
   const l = req.listing;
   return send({
-    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_REPLY_TO,
     subject: `Updated: open house at ${place(l)}, now ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
       heading: "Your open house time changed", preheader: `Now ${when(req.iso, req.from, req.to)}. Was ${when(before.iso, before.from, before.to)}.`,
@@ -245,7 +250,7 @@ export const sendUpdated = (req, before, byName, { google = false } = {}) => {
 export const sendCancelled = (req, byName, atRequest, { google = false } = {}) => {
   const l = req.listing;
   return send({
-    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: withCalendar([...agentsOf(req), ...TEAM_TO()]), replyTo: TEAM_REPLY_TO,
     subject: `Cancelled: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
       heading: "Open house cancelled", preheader: "It's off the calendar, and those hours are open again.",
@@ -267,7 +272,7 @@ const secondaryChange = (old, now) =>
 export const sendSecondaryChanged = (req, old, byName, { google = false } = {}) => {
   const l = req.listing, [verb, did] = secondaryChange(old, req.secondary);
   return send({
-    to: withCalendar([req.agent.email]), replyTo: TEAM_TO()[0],
+    to: withCalendar([req.agent.email]), replyTo: TEAM_REPLY_TO,
     subject: `Secondary agent ${verb}: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
       heading: `Secondary agent ${verb}`,
@@ -281,7 +286,7 @@ export const sendSecondaryChanged = (req, old, byName, { google = false } = {}) 
 export const sendSecondaryRemoved = (req, old, byName, { google = false } = {}) => {
   const l = req.listing;
   return send({
-    to: old.email, replyTo: TEAM_TO()[0],
+    to: old.email, replyTo: TEAM_REPLY_TO,
     subject: `Update: you're off the open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
       heading: "You're off this open house", preheader: `${req.agent.name} is still hosting it.`,
@@ -306,7 +311,7 @@ export const sendHostRemoved = (req, old, byName, note, { google = false, swappe
   const cal = !approved ? "" : swapped ? (google ? "Google Calendar has updated the event's guests. " : "The attached calendar invite updates the event. ")
     : google ? "Google Calendar has taken it off your calendar. " : "The attached file removes it from your calendar. ";
   return send({
-    to: old.email, replyTo: TEAM_TO()[0],
+    to: old.email, replyTo: TEAM_REPLY_TO,
     subject: approved ? `Update: ${now} is now hosting the open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`
       : `Update on your open house request: ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
@@ -322,7 +327,7 @@ export const sendHostRemoved = (req, old, byName, note, { google = false, swappe
 export const sendHostChanged = (req, old, byName, { google = false, swapped = false, confirmed = false } = {}) => {
   const l = req.listing, sec = !swapped && req.secondary?.email ? req.secondary : null;
   return send({
-    to: withCalendar([...(sec ? [sec.email] : []), ...TEAM_TO()]), replyTo: TEAM_TO()[0],
+    to: withCalendar([...(sec ? [sec.email] : []), ...TEAM_TO()]), replyTo: TEAM_REPLY_TO,
     subject: `Hosting agent changed: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
       heading: "Hosting agent changed", preheader: `${req.agent.name} is hosting it now.`,
@@ -337,7 +342,7 @@ export const sendHostChanged = (req, old, byName, { google = false, swapped = fa
 export const sendWithdrawn = (req, byName, atRequest) => {
   const l = req.listing;
   return send({
-    to: [req.agent.email, ...TEAM_TO()], replyTo: TEAM_TO()[0],
+    to: [req.agent.email, ...TEAM_TO()], replyTo: TEAM_REPLY_TO,
     subject: `Withdrawn: open house request for ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
       heading: "Request withdrawn",
@@ -367,7 +372,7 @@ export const sendCancelRequested = (req) => {
 export const sendCancelKept = (req, byName) => {
   const l = req.listing, approved = req.status === "approved";
   return send({
-    to: req.agent.email, replyTo: TEAM_TO()[0],
+    to: req.agent.email, replyTo: TEAM_REPLY_TO,
     subject: `Still on: open house at ${place(l)}, ${when(req.iso, req.from, req.to)}`,
     html: notice(req, {
       heading: approved ? "Your open house is still on" : "Your request is still open",
@@ -381,7 +386,7 @@ export const sendCancelKept = (req, byName) => {
 export const sendTeamAlert = (req, headline, detail) => {
   const l = req.listing;
   return send({
-    to: TEAM_TO(), replyTo: TEAM_TO()[0],
+    to: TEAM_TO(), replyTo: TEAM_REPLY_TO,
     subject: `Action needed: MLS ${headline} for ${place(l)}`,
     html: notice(req, {
       heading: `Action needed: MLS ${headline}`,
@@ -397,7 +402,7 @@ export const sendTeamAlert = (req, headline, detail) => {
 export const sendCalendarAlert = (req, live, error, calendar) => {
   const l = req.listing;
   return send({
-    to: TEAM_TO(), replyTo: TEAM_TO()[0],
+    to: TEAM_TO(), replyTo: TEAM_REPLY_TO,
     subject: `Action needed: calendar not updated for ${place(l)}`,
     html: notice(req, {
       heading: "Action needed: calendar not updated",
@@ -415,7 +420,7 @@ export const sendCalendarAlert = (req, live, error, calendar) => {
 // presses "Email a reminder") -> agent. Template 5, laid out like the Confirmed email.
 export const sendFeedbackAsk = (req, reminder) =>
   send({
-    to: req.agent.email, replyTo: TEAM_TO()[0],
+    to: req.agent.email, replyTo: TEAM_REPLY_TO,
     subject: `${reminder ? "Reminder: h" : "H"}ow did your open house at ${req.listing.addr} go?`,
     html: compile.feedbackRequest(fields(req, { is_reminder: !!reminder, feedback_url: `${site(req)}/feedback/?id=${req.id}` })),
   });
