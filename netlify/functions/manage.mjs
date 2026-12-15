@@ -4,6 +4,7 @@ import { cancelRequest, changeRequest, keepRequest, setSecondary, setHost } from
 import { logEvent, byHand, desiredFor } from "../lib/mls.mjs";
 import { runSync } from "../lib/sync.mjs";
 import { isMlsNumber } from "../lib/homes.mjs";
+import { forVisitor } from "../lib/listings.mjs";
 
 // Sending a job from a page request: keep the webhook call well inside the function time limit.
 // If the bot is slower than this the job is retried like any failed delivery.
@@ -19,7 +20,7 @@ const sendNow = () => runSync({ timeoutMs: NOW_TIMEOUT_MS }).catch((e) => consol
 //   (setHost in actions.mjs); emailNew and emailFormer default to true
 // POST /api/manage { id, action: "start" }                  send an open house scheduled with the AI agent to the bot now
 // POST /api/manage { id, action: "retry" }                  send a failed MLS job to the bot again
-export default async (req) => {
+export default forVisitor(async (req) => {
   if (req.method !== "POST" || !sameOrigin(req)) return json(405, { error: "method_not_allowed" });
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
@@ -53,5 +54,5 @@ export default async (req) => {
 
   const { status, ...body } = out;
   return json(status, body);
-};
+});
 export const config = { path: "/api/manage" };

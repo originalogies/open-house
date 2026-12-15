@@ -1,6 +1,6 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
 import { listRequests } from "../lib/requests.mjs";
-import { mlsListings } from "../lib/listings.mjs";
+import { forVisitor, mlsListings } from "../lib/listings.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 import { linkHome } from "../lib/actions.mjs";
 import {
@@ -16,7 +16,7 @@ import {
 //   unphoto { id, photo }  remove a photo             -> { home }
 //   link    { id, mls }    link to its MLS listing; settings and requests move over -> { moved, enterByHand }
 //   remove  { id }         delete a home that has no pending or approved requests
-export default async (req) => {
+export default forVisitor(async (req) => {
   if (req.method !== "POST" || !sameOrigin(req)) return json(405, { error: "method_not_allowed" });
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
@@ -76,5 +76,5 @@ export default async (req) => {
     return json(200, { ok: true });
   }
   return json(400, { error: "invalid_action" });
-};
+});
 export const config = { path: "/api/admin/homes" };

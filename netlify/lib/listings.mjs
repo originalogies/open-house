@@ -1,4 +1,6 @@
 import { getStore } from "@netlify/blobs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { isIP } from "node:net";
 import { chicagoNow, chicagoToUtc, addDays } from "./time.mjs";
 import { listHomes, asListing, linkSuggestions, photoUrl, addressKey } from "./homes.mjs";
 import { readAll } from "./readall.mjs";
@@ -9,10 +11,36 @@ const BASE = "https://api.repliers.io";
 // to 7 digits ("0492946") and its `agent` filter accepts that form.
 export const BOARD_AGENT_IDS = ["492946", "560617"].map((id) => id.padStart(7, "0"));
 
-export async function repliers(params) {
-  const key = process.env.REPLIERS_API_KEY;
+// Repliers' firewall blocks abusive traffic and rate-limits each visitor on their own, but only when every request
+// made for someone's page load names them: X-Repliers-Forwarded-For with their IP address, never this server's (Repliers
+// asked for it in Dec 2026; their report for Dec 8 to 14 had none). The site isn't behind Cloudflare's proxy (DNS only
+// since Oct 23 2026), so there's no CF-Connecting-IP: Netlify gives the visitor's IP itself, as context.ip and in
+// x-nf-client-connection-ip, which it sets and a browser can't. If the proxy is ever turned back on, every visitor
+// would show as a Cloudflare address here.
+// Requests made for no visitor (a scheduled job) send no IP and use REPLIERS_BACKGROUND_API_KEY when it's set, as
+// Repliers asks; none call Repliers yet.
+const visitor = new AsyncLocalStorage();
+
+// The visitor's public IP address, or null (a local address in netlify dev, or none at all).
+const LOCAL_IP = /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1?$|f[cd]|fe[89ab])/i;
+export function visitorIp(req, context) {
+  const ip = String(context?.ip || req?.headers?.get("x-nf-client-connection-ip") || "").trim().replace(/^::ffff:(?=\d+\.)/i, "");
+  return isIP(ip) && !LOCAL_IP.test(ip) ? ip : null;
+}
+
+// Wraps a function's handler so the Repliers calls it makes name the visitor. Every function that can reach Repliers
+// uses it (test/repliers-visitor.test.mjs checks).
+export const forVisitor = (handler) => (req, context) => visitor.run({ ip: visitorIp(req, context) }, () => handler(req, context));
+
+function repliersHeaders() {
+  const v = visitor.getStore();
+  const key = (!v && process.env.REPLIERS_BACKGROUND_API_KEY) || process.env.REPLIERS_API_KEY;
   if (!key) throw new Error("REPLIERS_API_KEY is not set");
-  const res = await fetch(`${BASE}/listings?${params}`, { headers: { "REPLIERS-API-KEY": key, accept: "application/json" } });
+  return { "REPLIERS-API-KEY": key, accept: "application/json", ...(v?.ip && { "X-Repliers-Forwarded-For": v.ip }) };
+}
+
+export async function repliers(params) {
+  const res = await fetch(`${BASE}/listings?${params}`, { headers: repliersHeaders() });
   if (!res.ok) throw new Error(`Repliers ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
 }
@@ -350,9 +378,7 @@ export async function testListings() {
 }
 
 export async function listingDetail(mls) {
-  const key = process.env.REPLIERS_API_KEY;
-  if (!key) throw new Error("REPLIERS_API_KEY is not set");
-  const res = await fetch(`${BASE}/listings/${encodeURIComponent(mls)}`, { headers: { "REPLIERS-API-KEY": key, accept: "application/json" } });
+  const res = await fetch(`${BASE}/listings/${encodeURIComponent(mls)}`, { headers: repliersHeaders() });
   if (!res.ok) throw new Error(`Repliers ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
 }

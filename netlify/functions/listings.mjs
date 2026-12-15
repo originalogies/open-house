@@ -1,12 +1,12 @@
 import { json, currentUser } from "../lib/shared.mjs";
-import { offeredListings, publicListing } from "../lib/listings.mjs";
+import { forVisitor, offeredListings, publicListing } from "../lib/listings.mjs";
 import { listRequests, holdsSlot } from "../lib/requests.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 import { openDays } from "../lib/week.mjs";
 import { openCancelRequest } from "../lib/changes.mjs";
 import { getLimits, limitFor, overLimit, LIMIT_MESSAGE } from "../lib/limits.mjs";
 
-export default async (req) => {
+export default forVisitor(async (req) => {
   // Independent reads run together; the requests are read while the listings load.
   const [user, week, limits] = await Promise.all([currentUser(req), currentWeek(), getLimits()]);
   if (!user) return json(401, { error: "signed_out" });
@@ -37,5 +37,5 @@ export default async (req) => {
       secondary: r.secondary?.name || null })), // the secondary agent's name (requests.mjs)
   }));
   return json(200, { week: week.days, open, weekLabel: week.label, firstHour: week.firstHour, lastHour: week.lastHour, closesLabel: week.closesLabel, cutoffEnabled: week.cutoffEnabled, closed: false, limit, lockedMessage: LIMIT_MESSAGE, listings });
-};
+});
 export const config = { path: "/api/listings" };

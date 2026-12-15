@@ -10,7 +10,7 @@ import { approveRequest } from "../lib/actions.mjs";
 import { openCancelRequest } from "../lib/changes.mjs";
 import { isMlsNumber } from "../lib/homes.mjs";
 import { feedbackOpen, withPhotoUrls, endMs } from "../lib/feedback.mjs";
-import { offMlsHomes } from "../lib/listings.mjs";
+import { forVisitor, offMlsHomes } from "../lib/listings.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 
 // GET  /api/respond?id=...   -> request details for the team confirm page
@@ -19,7 +19,7 @@ import { currentWeek } from "../lib/settings.mjs";
 // Approving is approveRequest (actions.mjs): a home on the MLS needs "manual" (entered by hand, mlsEntered) or
 // "agent" (the AI agent enters it; needs MLS_BOOKING_MODE dry_run or live). With the AI agent the approve page
 // then presses Start, which sends the job right away (POST /api/manage "start").
-export default async (req) => {
+export default forVisitor(async (req) => {
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
   if (!isTeam(user.email)) return json(403, { error: "team_only" });
@@ -89,5 +89,5 @@ export default async (req) => {
   try { await sendDeclined(r); }
   catch (e) { console.error("email failed", e.message); return json(502, { error: "email_failed", message: "Saved, but the email to the agent failed to send." }); }
   return json(200, { ok: true, status: r.status });
-};
+});
 export const config = { path: "/api/respond" };

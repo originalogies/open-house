@@ -1,5 +1,5 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
-import { teamListings, getInfo, saveInfo, rawSample, probe, forgetRepliers, repliersCheckedAt, STANDARD_INSTR } from "../lib/listings.mjs";
+import { forVisitor, teamListings, getInfo, saveInfo, rawSample, probe, forgetRepliers, repliersCheckedAt, STANDARD_INSTR } from "../lib/listings.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 import { DAY_KEYS } from "../lib/week.mjs";
 import { chicagoNow } from "../lib/time.mjs";
@@ -13,7 +13,7 @@ import { chicagoNow } from "../lib/time.mjs";
 // instead of using the server's copy from the last 5 minutes. GET ?since=<checkedAt the page last showed> asks again
 // too when this server's copy is older than that: each function instance keeps its own copy, and the page shouldn't
 // go back to older listings than it already showed.
-export default async (req) => {
+export default forVisitor(async (req) => {
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
   if (!user.team) return json(403, { error: "team_only" });
@@ -58,5 +58,5 @@ export default async (req) => {
     return json(200, { ok: true, archived });
   }
   return json(405, { error: "method_not_allowed" });
-};
+});
 export const config = { path: "/api/inventory/listings" };

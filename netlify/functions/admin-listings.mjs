@@ -1,9 +1,9 @@
 import { json, currentUser } from "../lib/shared.mjs";
-import { testListings, listingDetail, TEST_CITY } from "../lib/listings.mjs";
+import { forVisitor, testListings, listingDetail, TEST_CITY } from "../lib/listings.mjs";
 
 // Admin-only test of the Repliers data pull. GET lists 10 active Southlake listings (no agent filter);
 // GET ?mls=NNN returns the full raw Repliers record for one listing.
-export default async (req) => {
+export default forVisitor(async (req) => {
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
   if (!user.admin) return json(403, { error: "admin_only" });
@@ -18,5 +18,5 @@ export default async (req) => {
     const listings = await testListings();
     return json(200, { city: TEST_CITY, count: listings.length, listings });
   } catch (e) { console.error(e.message); return json(502, { error: "listings_unavailable", message: e.message.slice(0, 200) }); }
-};
+});
 export const config = { path: "/api/admin/listings" };

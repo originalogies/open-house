@@ -73,7 +73,8 @@ The first time an agent signs in, they must read and sign the George & Noonan Su
 | Variable | Purpose |
 |----------|---------|
 | `RESEND_API_KEY` | Resend API key (sends from openhouse@mail.synergyrealtors.com) |
-| `REPLIERS_API_KEY` | Repliers API key (read-only). Listings come from agents 492946 (Troy George) and 560617 (Lucy Noonan): active, residential, for sale, land excluded |
+| `REPLIERS_API_KEY` | Repliers API key (read-only). Listings come from agents 492946 (Troy George) and 560617 (Lucy Noonan): active, residential, for sale, land excluded. Calls made for a page load send the visitor's IP as `X-Repliers-Forwarded-For` |
+| `REPLIERS_BACKGROUND_API_KEY` | Optional. A separate Repliers key for scheduled jobs (they send no visitor IP). None call Repliers yet |
 | `TEAM_EMAIL` | Optional. Team inbox(es), comma-separated. Defaults to team@georgeandnoonan.com |
 | `FEEDBACK_EMAIL` | Optional. Inbox(es) that receive agents' open house feedback, comma-separated, whatever `TEAM_EMAIL` is. Defaults to team@georgeandnoonan.com |
 | `TEAM_EMAILS` | Optional. Extra people who may approve. Admins (`ADMIN_EMAILS`) can always approve |

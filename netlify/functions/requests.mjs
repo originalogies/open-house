@@ -1,5 +1,5 @@
 import { json, currentUser, sameOrigin } from "../lib/shared.mjs";
-import { offeredListings, snapshot } from "../lib/listings.mjs";
+import { forVisitor, offeredListings, snapshot } from "../lib/listings.mjs";
 import { listRequests, saveRequest, newId, overlaps, historyFor, openRequestsOf, holdsSlot, cleanSecondary, activeAgentDirectory } from "../lib/requests.mjs";
 import { listAgreements } from "../lib/agreement.mjs";
 import { getRoster } from "../lib/texts.mjs";
@@ -11,7 +11,7 @@ import { getLimits, limitFor, overLimit, LIMIT_MESSAGE } from "../lib/limits.mjs
 
 // GET  /api/requests -> the signed-in agent's own requests (history and status)
 // POST /api/requests -> submit a new request; secondary: { email } adds a secondary agent from /api/agents
-export default async (req) => {
+export default forVisitor(async (req) => {
   if (req.method === "GET") {
     const [user, all] = await Promise.all([currentUser(req), listRequests()]); // read together
     if (!user) return json(401, { error: "signed_out" });
@@ -72,5 +72,5 @@ export default async (req) => {
     return json(502, { error: "email_failed", id: record.id, message: "Your request was saved but the notification emails failed. Let the team know." });
   }
   return json(200, { ok: true, id: record.id });
-};
+});
 export const config = { path: "/api/requests" };

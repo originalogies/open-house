@@ -1,5 +1,5 @@
 import { json, currentUser, sameOrigin, normalizeEmail } from "../lib/shared.mjs";
-import { bookableHomes, snapshot } from "../lib/listings.mjs";
+import { forVisitor, bookableHomes, snapshot } from "../lib/listings.mjs";
 import { listRequests, saveRequest, newId, knownAgents, cleanSecondary, agentDirectory } from "../lib/requests.mjs";
 import { getRoster } from "../lib/texts.mjs";
 import { listAgreements } from "../lib/agreement.mjs";
@@ -22,7 +22,7 @@ import { siteFor } from "../lib/email.mjs";
 // approved once it's on the MLS). Otherwise it waits under "Waiting for a decision" and nobody is emailed; approving
 // it later from Review emails as usual.
 // Either way its hours are held from the start (holdsSlot), so no one else can book them.
-export default async (req) => {
+export default forVisitor(async (req) => {
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
   if (!user.team) return json(403, { error: "team_only" });
@@ -68,5 +68,5 @@ export default async (req) => {
   await saveRequest(record);
   await logEvent(record.id, "added", { note: `${added}. Waiting for a decision, with its hours held. Nobody was emailed` }, user.email);
   return json(200, { ok: true, id: record.id, status: "pending" });
-};
+});
 export const config = { path: "/api/team/new-request" };

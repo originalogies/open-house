@@ -1,11 +1,12 @@
 import { json, currentUser } from "../lib/shared.mjs";
 import { parseSearch, search, options, thisWeekend, PRIORITY_CITIES, MAX_DAYS } from "../lib/finder.mjs";
 import { chicagoNow } from "../lib/time.mjs";
+import { forVisitor } from "../lib/listings.mjs";
 
 // Open House Finder API (netlify/lib/finder.mjs). Any signed-in agent who has signed the agreement may use it.
 //   GET /api/finder?city=A|B&hood=..&from=..&to=..   the open houses that match (parseSearch has every filter)
 //   GET /api/finder/options?city=A|B&from=..&to=..   the city and neighborhood choices for those dates
-export default async (req) => {
+export default forVisitor(async (req) => {
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
   if (user.mustSign) return json(403, { error: "agreement_required" });
@@ -27,5 +28,5 @@ export default async (req) => {
     console.error("finder", e.message);
     return json(502, { error: "listings_unavailable", message: "The MLS feed didn't answer. Try again in a minute." });
   }
-};
+});
 export const config = { path: ["/api/finder", "/api/finder/options"] };

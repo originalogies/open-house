@@ -117,7 +117,8 @@ Live site: https://open-house.synergyrealtors.com/ (Netlify, deploys automatical
 | `SESSION_SECRET` | Yes | 32+ random characters; signs the login cookie. Mark as secret. |
 | `ADMIN_EMAILS` | Yes | Comma-separated admins. Always allowed to sign in. |
 | `RESEND_API_KEY` | Yes | Sends email. |
-| `REPLIERS_API_KEY` | Yes | Read-only Repliers access. |
+| `REPLIERS_API_KEY` | Yes | Read-only Repliers access. Every call made for a page load sends the visitor's IP as `X-Repliers-Forwarded-For` (`forVisitor` in `netlify/lib/listings.mjs`), so Repliers' firewall and rate limits treat each visitor on their own. |
+| `REPLIERS_BACKGROUND_API_KEY` | No | A second Repliers key for scheduled jobs, which send no visitor IP, as Repliers asks. No scheduled job calls Repliers yet; without it they'd use `REPLIERS_API_KEY`. |
 | `ALLOWED_DOMAINS`, `ALLOWED_EMAILS` | No | Starting allowlist entries (admins can also manage the list at `/admin/`). |
 | `TEAM_EMAIL` | No | Team inbox(es) that receive request emails. Defaults to `team@georgeandnoonan.com`. |
 | `FEEDBACK_EMAIL` | No | Inbox(es) that receive agents' open house feedback, whatever `TEAM_EMAIL` is. Defaults to `team@georgeandnoonan.com`. |

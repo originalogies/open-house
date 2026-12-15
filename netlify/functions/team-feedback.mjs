@@ -4,7 +4,7 @@ import { dayMeta } from "../lib/week.mjs";
 import { fmtRange } from "../lib/time.mjs";
 import { feedbackByHome, checkFeedbackReminder, markActive, feedbackOpen, cleanFeedback, withPhotoUrls, feedbackPhotoUrl,
   saveFeedbackPhoto, deleteFeedbackPhoto, MAX_FEEDBACK_PHOTOS } from "../lib/feedback.mjs";
-import { currentHomes } from "../lib/listings.mjs";
+import { forVisitor, currentHomes } from "../lib/listings.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 import { sendFeedbackAsk } from "../lib/email.mjs";
 import { TEXTS, QUO_FROM, textsOn, sendText, getRoster, rosterMatch, fmtPhone } from "../lib/texts.mjs";
@@ -25,7 +25,7 @@ import { logEvent } from "../lib/mls.mjs";
 // agent's form. It's saved as the open house's feedback with enteredBy, so the agent's link then shows it and the
 // reminders job stops asking. Nobody is emailed.
 // POST { id, action: "photo", data } / { id, action: "unphoto", photo } -> add or remove a photo on that form first.
-export default async (req) => {
+export default forVisitor(async (req) => {
   const user = await currentUser(req);
   if (!user) return json(401, { error: "signed_out" });
   if (!user.team) return json(403, { error: "team_only" });
@@ -92,7 +92,7 @@ export default async (req) => {
   await saveRequest(r);
   await logEvent(r.id, "feedback_reminder", { note: `Emailed ${r.agent.name} a reminder to send feedback` }, user.email);
   return json(200, { ok: true, reminded: { at, byName: user.name }, reminders: r.feedbackReminders.length });
-};
+});
 // The team texts the agent a reminder to send feedback, with the link (Quo's feedback reminder text).
 async function textReminder(r, user) {
   const first = r.agent.name.split(" ")[0];

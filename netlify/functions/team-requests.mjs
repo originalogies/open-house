@@ -6,14 +6,14 @@ import { mode, agentReady, byHand } from "../lib/mls.mjs";
 import { openCancelRequest } from "../lib/changes.mjs";
 import { isMlsNumber } from "../lib/homes.mjs";
 import { feedbackOpen, withPhotoUrls, homeKey, endMs } from "../lib/feedback.mjs";
-import { offMlsHomes } from "../lib/listings.mjs";
+import { forVisitor, offMlsHomes } from "../lib/listings.mjs";
 import { currentWeek } from "../lib/settings.mjs";
 
 // GET /api/team/requests -> every request, newest first, for the Admin Console, with its MLS status
 // any open cancellation request from the agent, the agent's feedback after hosting, and whether an upcoming open
 // house is at a home that's off the MLS (offMls; offMlsHomes in listings.mjs). Approve and decline go through POST /api/respond;
 // cancel and keep go through POST /api/manage. Access details are never included.
-export default async (req) => {
+export default forVisitor(async (req) => {
   if (req.method !== "GET") return json(405, { error: "method_not_allowed" });
   const [user, all] = await Promise.all([currentUser(req), listRequests()]); // read together
   if (!user) return json(401, { error: "signed_out" });
@@ -47,5 +47,5 @@ export default async (req) => {
     };
   });
   return json(200, { requests, mode: mode(), agentReady: agentReady() });
-};
+});
 export const config = { path: "/api/team/requests" };
