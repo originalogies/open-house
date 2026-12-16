@@ -1,5 +1,6 @@
 import { json, getAccess, isAllowed, makeSession, sessionCookie, sameOrigin } from "../lib/shared.mjs";
 import { recordSignIn } from "../lib/signins.mjs";
+import { setPicture } from "../lib/profile.mjs";
 
 const ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
 
@@ -30,7 +31,8 @@ export default async (req) => {
   const name = t.name || email;
   if (!isAllowed(email, await getAccess())) { await log("not_allowed", { email, name: t.name }); return json(403, { error: "not_allowed", email }); }
 
-  await log("signed_in", { email, name: t.name });
+  // Their Google photo goes on their account for the avatar (profile.mjs); a hiccup saving it never stops the sign-in.
+  await Promise.all([log("signed_in", { email, name: t.name }), setPicture(email, t.picture).catch(() => {})]);
   return json(200, { email, name }, { "set-cookie": sessionCookie(makeSession({ email, name }), req) });
 };
 export const config = { path: "/api/auth/google" };

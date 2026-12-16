@@ -1,6 +1,7 @@
 // Top navigation bar shared by the agent portal and the Admin Console (styles in nav.css).
 // The page's HTML has the bar with just the logo; once someone is signed in, mount() adds the links and,
-// at the right end, a round avatar with their initials. The avatar opens a small account menu with their
+// at the right end, a round avatar with their Google profile photo (user.picture, saved when they sign in), or
+// their initials when there's none or it doesn't load. The avatar opens a small account menu with their
 // name, email, the Light / Dark / Auto look, and Sign out. Up to 900px wide the links sit in a menu behind
 // a hamburger button, next to the avatar. Each menu closes on a link tap, a tap outside, Escape, or opening
 // the other one.
@@ -38,6 +39,8 @@ window.OHNav = (function () {
     header = document.getElementById("topnav");
     const bar = header.querySelector(".topnav-bar");
     const who = user ? esc(user.name || user.email) : "";
+    // Only a Google photo address (netlify/lib/profile.mjs keeps no other kind).
+    const photo = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//.test(user?.picture || "") ? user.picture : "";
     // The account's saved look wins over this browser's copy (someone else may have used this browser).
     const theme = THEMES.some((t) => t.value === user?.theme) ? user.theme : "auto";
     if (user && "theme" in user) applyTheme(theme);
@@ -46,7 +49,7 @@ window.OHNav = (function () {
         <nav class="topnav-links" aria-label="Main">${links.map((l) => `<a href="${esc(l.href)}" data-key="${esc(l.key)}"${l.key === current ? ' aria-current="page"' : ""}>${esc(l.label)}${l.count ? `<span class="topnav-count" id="${esc(l.count)}" hidden></span>` : ""}${l.badge ? `<span class="topnav-new">${esc(l.badge)}</span>` : ""}</a>`).join("")}</nav>
       </div></div>
       ${user ? `<div class="topnav-account">
-        <button class="topnav-avatar" type="button" aria-expanded="false" aria-controls="topnavAccount" aria-label="Account: ${who}" title="${who}"><span aria-hidden="true">${esc(initials(user))}</span></button>
+        <button class="topnav-avatar${photo ? " has-photo" : ""}" type="button" aria-expanded="false" aria-controls="topnavAccount" aria-label="Account: ${who}" title="${who}"><span aria-hidden="true">${esc(initials(user))}</span>${photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer" decoding="async">` : ""}</button>
         <div class="topnav-popover" id="topnavAccount" hidden>
           <p class="topnav-who"><strong>${who}</strong>${user.name && user.name !== user.email ? `<span>${esc(user.email)}</span>` : ""}</p>
           <fieldset class="topnav-theme">
@@ -62,6 +65,9 @@ window.OHNav = (function () {
     header.classList.toggle("has-new", links.some((l) => l.badge));
     const toggle = bar.querySelector(".topnav-toggle"), menu = bar.querySelector(".topnav-menu");
     const avatar = bar.querySelector(".topnav-avatar"), account = bar.querySelector(".topnav-account"), popover = bar.querySelector(".topnav-popover");
+    // The initials wait behind the photo while it loads, and come back if it can't (removed from Google, offline).
+    const img = avatar?.querySelector("img");
+    if (img) img.addEventListener("error", () => { img.remove(); avatar.classList.remove("has-photo"); });
 
     const menuOpen = () => header.classList.contains("open");
     const setMenu = (open) => {

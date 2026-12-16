@@ -86,3 +86,46 @@ test("only the signed-in person can change their own look, and only to light, da
   assert.equal((await call(profileApi, "GET", "/api/profile", { cookie: PAT })).status, 405);
   assert.equal(await themeOf(PAT), "light", "nothing above changed it");
 });
+
+// Their Google profile photo is saved on their account at each sign-in (auth-google.mjs, profile.mjs setPicture)
+// and handed back by /api/me for the avatar (nav.js).
+test("the Google photo from a sign-in becomes their avatar, on every device, and follows changes", async () => {
+  process.env.GOOGLE_CLIENT_ID = "client-1";
+  const signIn = fn("auth-google");
+  const realFetch = globalThis.fetch;
+  let claims = {};
+  globalThis.fetch = async (url, init) => String(url).startsWith("https://oauth2.googleapis.com/tokeninfo")
+    ? new Response(JSON.stringify({ aud: "client-1", iss: "https://accounts.google.com", exp: String(Math.floor(Date.now() / 1000) + 600),
+      email_verified: "true", email: "Photo@SynergyRealtors.com", name: "Photo Agent", ...claims }))
+    : realFetch(url, init);
+  try {
+    const handler = await signIn;
+    const login = async (picture) => {
+      claims = picture === undefined ? {} : { picture };
+      const r = await call(handler, "POST", "/api/auth/google", { body: { credential: "token" } });
+      assert.equal(r.status, 200, "the photo never gets in the way of signing in");
+    };
+    const cookie = session("photo@synergyrealtors.com", "Photo Agent");
+    const pictureOf = async () => (await (await call(meApi, "GET", "/api/me", { cookie })).json()).picture;
+
+    assert.equal(await pictureOf(), null, "no photo before they've signed in with one");
+    await pick(cookie, "dark");
+    await login("https://lh3.googleusercontent.com/a/ACg8ocK-abc=s96-c");
+    assert.equal(await pictureOf(), "https://lh3.googleusercontent.com/a/ACg8ocK-abc=s160-c", "asked for big enough to stay sharp on a phone");
+    assert.equal(await themeOf(cookie), "dark", "their look is kept");
+
+    await login("https://lh3.googleusercontent.com/a/ACg8ocK-new=s96-c");
+    assert.equal(await pictureOf(), "https://lh3.googleusercontent.com/a/ACg8ocK-new=s160-c", "a new photo replaces the old one");
+
+    await login("https://evil.example/me.png");
+    assert.equal(await pictureOf(), null, "only Google's own photo addresses are kept");
+    await login("http://lh3.googleusercontent.com/a/x=s96-c");
+    assert.equal(await pictureOf(), null);
+    await login("https://lh3.googleusercontent.com/a/back=s96-c");
+    await login(undefined);
+    assert.equal(await pictureOf(), null, "none sent, none kept: the avatar goes back to initials");
+    assert.equal(await themeOf(cookie), "dark");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

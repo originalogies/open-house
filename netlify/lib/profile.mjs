@@ -7,6 +7,7 @@ import { getStore } from "@netlify/blobs";
 //   tables: the Admin Console's tables as they set them up (admin/tables.js), by table:
 //     { "<table>": { hidden: ["<column>", ...], widths: { "<column>": <px> } } }
 //   news: how far they've got with each one-time announcement of a new feature (NEWS below), e.g. { finder: "seen" }.
+//   picture: their Google profile photo, saved each time they sign in (setPicture below), for their avatar (nav.js).
 
 export const THEMES = ["light", "dark", "auto"];
 
@@ -18,6 +19,28 @@ export const getProfile = async (email) => (await store().get(key(email), { type
 export async function setTheme(email, theme, now = Date.now()) {
   if (!THEMES.includes(theme)) throw new Error(`unknown theme: ${theme}`);
   const profile = { ...(await getProfile(email)), theme, updatedAt: new Date(now).toISOString() };
+  await store().setJSON(key(email), profile);
+  return profile;
+}
+
+// Their Google profile photo, from the "picture" in the sign-in Google sends (auth-google.mjs). Only Google's own
+// photo addresses are kept. Google sends a 96px photo; the avatar is up to 44px, so it asks for 160px to stay sharp
+// on phone screens. Without a photo of their own, Google sends a letter it made for them, which is kept too.
+export function cleanPicture(url) {
+  let u;
+  try { u = new URL(String(url || "")); } catch { return null; }
+  if (u.protocol !== "https:" || !/(^|\.)googleusercontent\.com$/.test(u.hostname) || u.href.length > 1000) return null;
+  return u.href.replace(/=s\d+-c$/, "=s160-c");
+}
+
+// Saved on each sign-in, so a new photo shows up the next time they sign in; one Google didn't send is cleared.
+// Writes only when it changed. Returns the profile.
+export async function setPicture(email, url, now = Date.now()) {
+  const picture = cleanPicture(url);
+  const cur = await getProfile(email);
+  if ((cur.picture || null) === picture) return cur;
+  const { picture: _old, ...rest } = cur;
+  const profile = { ...rest, ...(picture && { picture }), updatedAt: new Date(now).toISOString() };
   await store().setJSON(key(email), profile);
   return profile;
 }
