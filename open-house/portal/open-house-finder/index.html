@@ -112,6 +112,7 @@
 .pill.lease{background:var(--accent-soft);color:var(--accent)}
 .pill.gn{background:var(--ink);color:var(--bg)}
 .oh .gnlink{font-size:.85rem;font-weight:600}
+.oh .gnlink::after{content:"";display:inline-block;width:6px;height:6px;margin-left:7px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg);vertical-align:.08em}
 .empty{color:var(--muted);padding:28px 0}
 .err{color:var(--danger)}
 
@@ -577,7 +578,7 @@ function card({ l, x }) {
       <div class="w">${esc(l.city)}${l.hood ? " · " + esc(l.hood) : ""} · MLS# ${esc(l.mls)}</div>
       <div class="w"><span class="p">${priceOf(l)}</span>${specs(l) ? " · " + esc(specs(l)) : ""}</div>
       ${l.office || l.agent ? `<div class="w">${esc([l.agent, l.office].filter(Boolean).join(", "))}</div>` : ""}
-      ${x.host ? `<div class="host">${esc(hostedBy(x))}</div>` : l.gn ? '<a class="gnlink" href="/">Request to host a George &amp; Noonan open house →</a>' : ""}
+      ${x.host ? `<div class="host">${esc(hostedBy(x))}</div>` : l.gn ? '<a class="gnlink" href="/">Request to host a George &amp; Noonan open house</a>' : ""}
     </div></article>`;
 }
 $("list").addEventListener("change", (e) => {

@@ -25,8 +25,7 @@
 .topnav-count{background:var(--brass);color:#fff;font-size:.72rem;font-weight:700;line-height:1.5;border-radius:99px;padding:1px 7px;min-width:20px;text-align:center}
 .topnav-toggle{display:none}
 /* A word beside a link that's new (links' `badge` in nav.js), e.g. "New" on the Open House Finder. */
-.topnav-new{background:var(--brass);color:#fff;font-size:.64rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;line-height:1.5;border-radius:99px;padding:1px 7px;animation:topnav-new 2.4s ease-out 3}
-@keyframes topnav-new{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--brass) 60%,transparent)}70%,100%{box-shadow:0 0 0 8px transparent}}
+.topnav-new{background:var(--brass);color:#fff;font-size:.64rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;line-height:1.5;border-radius:99px;padding:1px 7px}
 
 /* The avatar and its account menu, at the right end of the bar. */
 .topnav-account{position:relative;flex-shrink:0}
@@ -88,4 +87,4 @@
   .topnav-links a{padding:14px 2px 14px 14px;border-top:1px solid var(--line)}
   .topnav-links a[aria-current="page"]::after{left:0;right:auto;top:10px;bottom:10px;width:3px;height:auto;border-radius:3px}
 }
-@media (prefers-reduced-motion: reduce){.topnav-menu,.topnav.open .topnav-menu,.topnav-toggle span,.topnav-avatar,.topnav-seg span{transition:none}.topnav-popover,.topnav-new{animation:none}}
+@media (prefers-reduced-motion: reduce){.topnav-menu,.topnav.open .topnav-menu,.topnav-toggle span,.topnav-avatar,.topnav-seg span{transition:none}.topnav-popover{animation:none}}

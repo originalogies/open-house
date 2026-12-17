@@ -23,6 +23,8 @@
 .fb-home .rq{grid-column:1/-1;font-size:.9rem;padding:8px 10px;background:var(--bg);border-radius:8px}
 .fb-home .rq b{display:block;font-size:.78rem;color:var(--muted);font-weight:600}
 .back{margin:22px 0 0;font-size:.92rem}
+.back a{display:inline-flex;align-items:center;gap:8px}
+.back a::before{content:"";width:7px;height:7px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
 .fb-part{padding:20px 22px;margin-bottom:18px}
 .fb-part h2{font-family:var(--serif);font-weight:500;font-size:1.3rem;margin:0 0 4px}
 .fb-part .label:first-of-type{margin-top:16px}
@@ -78,7 +80,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:.8rem;colo
   </div>
 </header>
 <div class="wrap">
-  <p class="back"><a href="/my-open-houses/">← My Requests</a></p>
+  <p class="back"><a href="/my-open-houses/">My Requests</a></p>
   <section class="intro" style="padding-top:10px"><div><h1 id="title">Your open house</h1>
     <p class="sub" id="lede"></p></div></section>
   <div class="fb" id="fb"><p class="muted">Loading…</p></div>

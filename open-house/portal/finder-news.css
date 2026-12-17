@@ -72,5 +72,4 @@
 }
 @media (prefers-reduced-motion:reduce){.fn-stage *{animation:none!important}}
 
-.fn-kicker{display:inline-block;margin:0 0 8px;padding:2px 9px;border-radius:99px;background:var(--brass);color:#fff;font-size:.68rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .fn .ohd-actions{flex-wrap:wrap}

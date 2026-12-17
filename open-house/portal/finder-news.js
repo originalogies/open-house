@@ -27,8 +27,7 @@ window.OHFinderNews = (function () {
     d.className = "ohd fn"; d.id = "finderNews";
     d.setAttribute("aria-labelledby", "fnTitle"); d.setAttribute("aria-describedby", "fnBody");
     d.innerHTML = `<form method="dialog">${DEMO}
-      ${how ? "" : '<p class="fn-kicker">New</p>'}
-      <h2 class="ohd-title" id="fnTitle">${how ? "How the Open House Finder works" : "Open House Finder"}</h2>
+      <h2 class="ohd-title" id="fnTitle">${how ? "How the Open House Finder works" : "New: Open House Finder"}</h2>
       <p class="ohd-body" id="fnBody">${how ? "Pick your cities and dates to see every open house on the MLS. Check the ones your buyer wants to see, then tap Tour route for the drive or Share with client for a list to text them."
         : "Search every open house on the MLS by city and neighborhood. Check the ones your buyer wants to see, then get a driving route or a list to text them."}</p>
       <div class="ohd-actions">${how ? '<button class="ohd-btn" value="ok" autofocus>Got it</button>'
