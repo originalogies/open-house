@@ -8,10 +8,14 @@
   "scripts": {
     "test": "node --test test/finder.test.mjs test/access.test.mjs test/mls.test.mjs test/homes.test.mjs test/readall.test.mjs test/agreement.test.mjs test/feedback.test.mjs test/practice.test.mjs test/team-add.test.mjs test/email-previews.test.mjs test/texts.test.mjs test/listings-refresh.test.mjs test/limits.test.mjs test/signins.test.mjs test/secondary.test.mjs test/secondary-edit.test.mjs test/host-edit.test.mjs test/manage.test.mjs test/calendar.test.mjs test/profile.test.mjs test/agents.test.mjs test/races.test.mjs test/off-mls.test.mjs test/repliers-visitor.test.mjs",
     "build:templates": "node scripts/build-templates.mjs",
-    "dev": "npx netlify-cli dev"
+    "dev": "npx netlify-cli dev",
+    "shots": "node scripts/shots.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "^8.1.0",
     "handlebars": "^4.7.9"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
   }
 }

@@ -5,3 +5,4 @@ node_modules/
 .env.*
 !.env.example
 .claude/launch.json
+.shots/
